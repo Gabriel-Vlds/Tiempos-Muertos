@@ -1,0 +1,10 @@
+#Archivos con credenciales
+includes/config.php
+
+#Carpetas del sistema
+.DS_Store
+Thumbs.db
+
+#Archivos temporales php
+*.log
+
