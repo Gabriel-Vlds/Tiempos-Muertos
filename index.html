@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="es">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Analisis de tiempos muertos</title>
+        <link rel="stylesheet" href="assets/css/styles.css">
+
+        <!--chart.js y Alpine-->
+        <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+        <script src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.3/dist/cdn.min.js" defer></script>
+
+    </head>
+
+    <body>
+        <div x-data="dashboard()" x-init="init()"></div>
+        <header>
+            <h1>Analisis tiempos muertos</h1>
+        </header>
+
+        <!--Filtros globales-->
+    <section class="filtros">
+        <label>
+            Fecha inicio:
+            <input type="date" x-model="filtros.fechaIni">
+        </label>
+        
+        <label>
+            Fecha fin:
+            <input type="date" x-model="filtros.fechaFin">
+            <span x-text="filtros.pesoEventos"></span>
+        </label>
+
+        <label>
+            Peso horas:
+            <input type="range" min="0" max="1" step="0.1" x-model=""filtros.p>
+            <span x-text="filtros.pesoEventos"></span>
+        </label>
+        <button @click="cargarPonderacion()">Aplicar</button>
+    </section>
+
+    <!--Breadcrumb del drill down-->
+    <nav class="breadcrumb" x-show="paso > 1">
+        <button @click="volverA(1)">1. Ponderacion</button>
+        <span x-show="paso >= 2"> </span>
+        <button x-show="paso >= 2" @click="volverA(2)">
+            2.Riesgo <span x-text="seleccion.equipo"></span>
+       </button>
+            <span x-show="paso >= 3">  </span>
+            <button x-show="paso >= 3" @click="volverA(3)">
+                <span x-text="paso === 3 ? '3. Tendencia' : '4. Estadísticas'"></span>3.Tendencia
+                <span x-text="seleccion.codigo"></span>
+            </button>
+        </nav>
+
+    <!--Ponderacion-->
+    <section x-show="paso === 1" class="seccion-grafica">
+        <h2>Top 20 equipos tiempos muertos</h2>
+        <canvas id="chart-ponderacion"></canvas>
+    </section>
+
+    <!--Grafica riesgo-->
+    <section x-show="paso === 2" class="seccion-grafica">
+        <h2> Riesgo por codigo de falla</h2>
+        <canvas id="chart-riesgo"></canvas>
+        <div x-show="seleccion.codigo" class="acciones-codigo">
+            <p>Codigo seleccionado: <strong x-text="seleccion.codigo"></strong></p>
+            <button @click="irPaso(3)">Ver Tendencias</button>
+            <button @click="irPaso4">Ver estadisticas</button>
+        </div>
+    </section>
+
+    <!--Tendencia-->
+    <section x-show="paso ===3" class="seccion-grafica">
+        <h2>Tendencia del codigo</h2>
+        <canvas id="chart-tendencia"></canvas>
+        <h3>Uptime VS Downtime</h3>
+        <canvas id="chart-uptime"></canvas>
+    </section>
+
+    <!--Estadisticas-->
+    <section x-show="paso === 4" class="seccion-grafica">
+        <h2>Estadisticas del codigo <span x-text="seleccion.codigo"></span></h2>
+        <h3>Distribucion Downtime</h3>
+        <canvas id="chart-hist-downtime"></canvas>
+        <table class="tabla-intervalos" x-show="estadisticas.downtime.lenght"></table>
+        <h3>Distribucion de Uptime</h3>
+        <canvas id="chart-hist-uptime"></canvas>
+        <table class="tabla-intervalos" x-show="estadisticas.uptime.lenght"></table>
+    </section>
+    <script src="assets/js/app.js"></script>
+
+    </body>
+
+
+
+
+</html>
