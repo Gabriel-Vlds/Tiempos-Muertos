@@ -104,5 +104,5 @@ function dashboard() {
             //Implementar en fase 2 con BD
             console.log('Cargar estadisticas para.',this.seleccion);
         },
-    };
+    };  
 }
