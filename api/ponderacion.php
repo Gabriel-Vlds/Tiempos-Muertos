@@ -1,0 +1,46 @@
+<?php
+require __DIR__ . '/../includes/db.php';
+require __DIR__ . '/../includes/helpers.php';
+require __DIR__ . '/../includes/stats.php';
+
+try {
+    //Validar parametros
+    $params = requireParams(['fechaIni', 'fechaFin', 'pesoHoras', 'pesoEventos']);
+    if (!validarFecha($params['fechaIni']) || !validarFecha($params['fechaFin'])) {
+        jsonError('Formato de fecha invalido. Usa YYYY-MM-DD.');
+    }
+
+    $pesoHoras = (float)$params['pesoHoras'];
+    $pesoEventos = (float)$params['pesoEventos'];
+
+    if ($pesoHoras < 0 || $pesoHoras > 1 || $pesoEventos < 0 || $pesoEventos > 1) {
+        jsonError('Los pesos deben estar entre 0 y 1.');
+    }
+
+    $pdo = getDB();
+    $sql = "
+        SELECT Planta, Mini, Equipo,
+            SUM(Horas) AS TotalHoras,
+            COUNT(*) AS TotalEventos
+        FROM tm_uptime
+        WHERE Fecha BETWEEN :fechaIni AND :fechaFin
+            AND Programado = 'No Programado'
+        GROUP BY Planta, Mini, Equipo
+    ";
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([
+        ':fechaIni' => $params['fechaIni'],
+        ':fechaFin' => $params['fechaFin'],
+    ]);
+
+    $rows = $stmt->fetchAll();
+    $resultado = aplicarPonderacion($rows, $pesoHoras, $pesoEventos);
+    $top20 = array_slice($resultado, 0, 20);
+    jsonResponse($top20);
+} catch (Throwable $e) {
+    jsonError('Error al consultar la BD.', 500);
+}
+
+
+?>
