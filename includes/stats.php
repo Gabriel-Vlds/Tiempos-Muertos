@@ -39,7 +39,8 @@ function calcularHistograma(array $valores): array {
 	$min = min($valores);
 	$max = max($valores);
 
-	$k = (int)ceil(1 + 3.322 * log10($n));
+	// Regla de Sturges: k = 1 + log2(n)
+	$k = (int)ceil(1 + log($n, 2));
 	if ($k < 1) $k = 1;
 
 	$range = $max - $min;

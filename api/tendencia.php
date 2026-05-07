@@ -1,38 +1,21 @@
 <?php
-require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
 
 try {
-	$params = requireParams(['planta', 'mini', 'equipo', 'codigo', 'descripcion']);
+	$params = requireParams(['planta', 'mini', 'equipo', 'codigo']);
 
-	$pdo = getDB();
-	$sql = "
-		SELECT
-			MONTH(Fecha) AS Mes,
-			DATE_FORMAT(Fecha, '%b') AS NombreMes,
-			SUM(Horas) AS TotalHoras
-		FROM tm_uptime
-		WHERE YEAR(Fecha) = YEAR(CURDATE())
-		AND Planta = :planta
-		AND Mini = :mini
-		AND Equipo = :equipo
-		AND Codigo = :codigo
-		AND Descripcion = :descripcion
-		GROUP BY MONTH(Fecha), NombreMes
-		ORDER BY Mes
-	";
+	// Datos mock - tendencia por mes
+	$rows = [
+		['Mes' => 1, 'NombreMes' => 'Ene', 'TotalHoras' => 8.5],
+		['Mes' => 2, 'NombreMes' => 'Feb', 'TotalHoras' => 7.2],
+		['Mes' => 3, 'NombreMes' => 'Mar', 'TotalHoras' => 9.3],
+		['Mes' => 4, 'NombreMes' => 'Abr', 'TotalHoras' => 6.8],
+		['Mes' => 5, 'NombreMes' => 'May', 'TotalHoras' => 8.1],
+		['Mes' => 6, 'NombreMes' => 'Jun', 'TotalHoras' => 7.6],
+	];
 
-	$stmt = $pdo->prepare($sql);
-	$stmt->execute([
-		':planta' => $params['planta'],
-		':mini' => $params['mini'],
-		':equipo' => $params['equipo'],
-		':codigo' => $params['codigo'],
-		':descripcion' => $params['descripcion'],
-	]);
-
-	$rows = $stmt->fetchAll();
 	jsonResponse($rows);
 } catch (Throwable $e) {
-	jsonError('Error al consultar la BD.', 500);
+	jsonError('Error: ' . $e->getMessage(), 500);
 }
+?>
