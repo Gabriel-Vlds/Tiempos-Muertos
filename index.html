@@ -21,33 +21,37 @@
     <section class="filtros">
         <label>
             Fecha inicio:
-            <input type="date" x-model="filtros.fechaIni">
+            <input id="fecha-inicio" name="fechaIni" type="date" x-model="filtros.fechaIni">
         </label>
         
         <label>
             Fecha fin:
-            <input type="date" x-model="filtros.fechaFin">
-            <span x-text="filtros.pesoEventos"></span>
+            <input id="fecha-fin" name="fechaFin" type="date" x-model="filtros.fechaFin">
         </label>
 
         <label>
             Peso horas:
-            <input type="range" min="0" max="1" step="0.1" x-model="filtros.pesoHoras">
+            <input id="peso-horas" name="pesoHoras" type="range" min="0" max="1" step="0.1" x-model="filtros.pesoHoras">
             <span x-text="filtros.pesoHoras"></span>
         </label>
-        <button @click="cargarPonderacion()">Aplicar</button>
+            <label>
+                Peso eventos:
+                <input id="peso-eventos" name="pesoEventos" type="range" min="0" max="1" step="0.1" x-model="filtros.pesoEventos">
+                <span x-text="filtros.pesoEventos"></span>
+            </label>
+        <button #boton-aplicar @click="cargarPonderacion()">Aplicar</button>
     </section>
 
     <!--Breadcrumb del drill down-->
     <nav class="breadcrumb" x-show="paso > 1">
-        <button @click="volverA(1)">1. Ponderacion</button>
+        <button @click="volverA(1)">Ponderacion</button>
         <span x-show="paso >= 2"> </span>
         <button x-show="paso >= 2" @click="volverA(2)">
-            2.Riesgo <span x-text="seleccion.equipo"></span>
+            Riesgo <span x-text="seleccion.equipo"></span>
        </button>
             <span x-show="paso >= 3">  </span>
             <button x-show="paso >= 3" @click="volverA(3)">
-                <span x-text="paso === 3 ? '3. Tendencia' : '4. Estadísticas'"></span>3.Tendencia
+                <span x-text="paso === 3 ? 'Tendencia' : 'Estadísticas'"></span>
                 <span x-text="seleccion.codigo"></span>
             </button>
         </nav>
@@ -55,13 +59,13 @@
     <!--Ponderacion-->
     <section x-show="paso === 1" class="seccion-grafica">
         <h2>Top 20 equipos tiempos muertos</h2>
-        <canvas id="chart-ponderacion"></canvas>
+        <canvas id="chart-ponderacion" width="1200" height="600"></canvas>
     </section>
 
     <!--Grafica riesgo-->
     <section x-show="paso === 2" class="seccion-grafica">
         <h2> Riesgo por codigo de falla</h2>
-        <canvas id="chart-riesgo"></canvas>
+        <canvas id="chart-riesgo" width="1200" height="600"></canvas>
         <div x-show="seleccion.codigo" class="acciones-codigo">
             <p>Codigo seleccionado: <strong x-text="seleccion.codigo"></strong></p>
             <button @click="irPaso(3)">Ver Tendencias</button>
@@ -72,20 +76,58 @@
     <!--Tendencia-->
     <section x-show="paso === 3" class="seccion-grafica">
         <h2>Tendencia del codigo</h2>
-        <canvas id="chart-tendencia"></canvas>
+        <canvas id="chart-tendencia" width="1200" height="600"></canvas>
         <h3>Uptime VS Downtime</h3>
-        <canvas id="chart-uptime"></canvas>
+        <canvas id="chart-uptime" width="1200" height="600"></canvas>
     </section>
 
     <!--Estadisticas-->
     <section x-show="paso === 4" class="seccion-grafica">
         <h2>Estadisticas del codigo <span x-text="seleccion.codigo"></span></h2>
         <h3>Distribucion Downtime</h3>
-        <canvas id="chart-hist-downtime"></canvas>
-        <table class="tabla-intervalos" x-show="datosEstadisticas.downtime.length"></table>
+        <canvas id="chart-hist-downtime" width="1200" height="600"></canvas>
+        <table class="tabla-intervalos" x-show="datosEstadisticas.downtime && datosEstadisticas.downtime.bins && datosEstadisticas.downtime.bins.length">
+            <thead>
+                <tr>
+                    <th>Intervalo</th>
+                    <th>Frecuencia</th>
+                    <th>Densidad</th>
+                    <th>Densidad acumulada</th>
+                </tr>
+            </thead>
+            <tbody>
+                <template x-for="bin in datosEstadisticas.downtime.bins" :key="bin.inicio + '-' + bin.fin">
+                    <tr>
+                        <td><span x-text="bin.inicio.toFixed(2) + ' - ' + bin.fin.toFixed(2)"></span></td>
+                        <td><span x-text="bin.frecuencia"></span></td>
+                        <td><span x-text="bin.densidad.toFixed(4)"></span></td>
+                        <td><span x-text="bin.densidadAcumulada.toFixed(4)"></span></td>
+                    </tr>
+                </template>
+            </tbody>
+        </table>
         <h3>Distribucion de Uptime</h3>
-        <canvas id="chart-hist-uptime"></canvas>
-        <table class="tabla-intervalos" x-show="datosEstadisticas.uptime.length"></table>
+        <canvas id="chart-hist-uptime" width="1200" height="600"></canvas>
+        <table class="tabla-intervalos" x-show="datosEstadisticas.uptime && datosEstadisticas.uptime.bins && datosEstadisticas.uptime.bins.length">
+            <thead>
+                <tr>
+                    <th>Intervalo</th>
+                    <th>Frecuencia</th>
+                    <th>Densidad</th>
+                    <th>Densidad acumulada</th>
+                </tr>
+            </thead>
+            <tbody>
+                <template x-for="bin in datosEstadisticas.uptime.bins" :key="bin.inicio + '-' + bin.fin">
+                    <tr>
+                        <td><span x-text="bin.inicio.toFixed(2) + ' - ' + bin.fin.toFixed(2)"></span></td>
+                        <td><span x-text="bin.frecuencia"></span></td>
+                        <td><span x-text="bin.densidad.toFixed(4)"></span></td>
+                        <td><span x-text="bin.densidadAcumulada.toFixed(4)"></span></td>
+                    </tr>
+                </template>
+            </tbody>
+        </table>
     </section>
     </div>
 

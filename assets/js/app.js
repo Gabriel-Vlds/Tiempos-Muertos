@@ -20,13 +20,41 @@ function dashboard() {
         },
         // Datos de cada paso
         datosRiesgo: [],
-        datosEstadisticas: {downtime: null, uptime: null},
+        datosEstadisticas: {
+            downtime: {bins: []},
+            uptime: {bins: []},
+        },
         
         // Referencias a los Chart.js instanciados
         charts: {},
 
-        init() {
+        async init() {
+            await this.esperarRender();
+            await new Promise(resolve => setTimeout(resolve, 250));
             this.cargarPonderacion();
+        },
+
+        async esperarRender() {
+            await this.$nextTick();
+            await new Promise(requestAnimationFrame);
+            await new Promise(requestAnimationFrame);
+        },
+
+        async esperarCanvasListo(id) {
+            for (let intento = 0; intento < 30; intento++) {
+                const canvas = document.getElementById(id);
+                const rect = canvas ? canvas.getBoundingClientRect() : null;
+                if (canvas && rect && rect.width > 0 && rect.height > 0) {
+                    return canvas;
+                }
+                await new Promise(requestAnimationFrame);
+            }
+            return document.getElementById(id);
+        },
+
+        getCanvasContext(id) {
+            const canvas = document.getElementById(id);
+            return canvas ? canvas.getContext('2d') : null;
         },
 
         async cargarPonderacion() {
@@ -40,17 +68,20 @@ function dashboard() {
                 const res = await fetch(`api/ponderacion.php?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const data = await res.json();
-                this.dibujarPonderacion(data);
+                await this.dibujarPonderacion(data);
             } catch (err) {
                 console.error('Error cargando ponderación:', err);
                 alert('Error al cargar datos. Revisa la consola.');
             }
         },
 
-        dibujarPonderacion(datos) {
+        async dibujarPonderacion(datos) {
             if (this.charts.ponderacion) this.charts.ponderacion.destroy();
 
-            const ctx = document.getElementById('chart-ponderacion');
+            await this.esperarCanvasListo('chart-ponderacion');
+            const ctx = this.getCanvasContext('chart-ponderacion');
+            if (!ctx) return;
+
             this.charts.ponderacion = new Chart(ctx, {
                 type: 'bar',
                 data: {
@@ -63,7 +94,8 @@ function dashboard() {
                 },
                 options: {
                     indexAxis: 'y',
-                    responsive: true,
+                    responsive: false,
+                    animation: false,
                     onClick: (event, elements) => {
                         if (elements.length === 0) return;
                         const idx = elements[0].index;
@@ -79,6 +111,7 @@ function dashboard() {
 
         async irPaso(nuevoPaso) {
             this.paso = nuevoPaso;
+            await this.esperarRender();
 
             if (nuevoPaso === 2) {
                 await this.cargarRiesgo();
@@ -110,17 +143,20 @@ function dashboard() {
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const data = await res.json();
                 this.datosRiesgo = data;
-                this.dibujarRiesgo(data);
+                await this.dibujarRiesgo(data);
             } catch (err) {
                 console.error('Error cargando riesgo:', err);
                 alert('Error al cargar riesgo. Revisa la consola.');
             }
         },
 
-        dibujarRiesgo(datos) {
+        async dibujarRiesgo(datos) {
             if (this.charts.riesgo) this.charts.riesgo.destroy();
 
-            const ctx = document.getElementById('chart-riesgo');
+            await this.esperarCanvasListo('chart-riesgo');
+            const ctx = this.getCanvasContext('chart-riesgo');
+            if (!ctx) return;
+
             this.charts.riesgo = new Chart(ctx, {
                 type: 'scatter',
                 data: {
@@ -137,7 +173,8 @@ function dashboard() {
                     }],
                 },
                 options: {
-                    responsive: true,
+                    responsive: false,
+                    animation: false,
                     scales: {
                         x: {
                             title: {display: true, text: 'Horas de Downtime'},
@@ -174,17 +211,20 @@ function dashboard() {
                 const res = await fetch(`api/tendencia.php?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const data = await res.json();
-                this.dibujarTendencia(data);
+                await this.dibujarTendencia(data);
             } catch (err) {
                 console.error('Error cargando tendencia:', err);
                 alert('Error al cargar tendencia. Revisa la consola.');
             }
         },
 
-        dibujarTendencia(datos) {
+        async dibujarTendencia(datos) {
             if (this.charts.tendencia) this.charts.tendencia.destroy();
 
-            const ctx = document.getElementById('chart-tendencia');
+            await this.esperarCanvasListo('chart-tendencia');
+            const ctx = this.getCanvasContext('chart-tendencia');
+            if (!ctx) return;
+
             this.charts.tendencia = new Chart(ctx, {
                 type: 'bar',
                 data: {
@@ -196,7 +236,8 @@ function dashboard() {
                     }],
                 },
                 options: {
-                    responsive: true,
+                    responsive: false,
+                    animation: false,
                     scales: {
                         y: {
                             beginAtZero: true,
@@ -227,59 +268,67 @@ function dashboard() {
                 const dataUt = await resUt.json();
                 
                 this.datosEstadisticas = {downtime: dataDt, uptime: dataUt};
-                this.dibujarEstadisticas(dataDt, dataUt);
+                await this.dibujarEstadisticas(dataDt, dataUt);
             } catch (err) {
                 console.error('Error cargando estadísticas:', err);
                 alert('Error al cargar estadísticas. Revisa la consola.');
             }
         },
 
-        dibujarEstadisticas(dataDt, dataUt) {
+        async dibujarEstadisticas(dataDt, dataUt) {
             // Histograma Downtime
             if (this.charts.histDt) this.charts.histDt.destroy();
 
-            const ctxDt = document.getElementById('chart-hist-downtime');
+            await this.esperarCanvasListo('chart-hist-downtime');
+            const ctxDt = this.getCanvasContext('chart-hist-downtime');
             const binsDt = dataDt.bins;
-            this.charts.histDt = new Chart(ctxDt, {
-                type: 'bar',
-                data: {
-                    labels: binsDt.map(b => `${b.inicio.toFixed(2)} - ${b.fin.toFixed(2)}`),
-                    datasets: [{
-                        label: 'Downtime (Horas)',
-                        data: binsDt.map(b => b.frecuencia),
-                        backgroundColor: '#e74c3c',
-                    }],
-                },
-                options: {
-                    responsive: true,
-                    scales: {
-                        y: {beginAtZero: true},
+            if (ctxDt) {
+                this.charts.histDt = new Chart(ctxDt, {
+                    type: 'bar',
+                    data: {
+                        labels: binsDt.map(b => `${b.inicio.toFixed(2)} - ${b.fin.toFixed(2)}`),
+                        datasets: [{
+                            label: 'Downtime (Horas)',
+                            data: binsDt.map(b => b.frecuencia),
+                            backgroundColor: '#e74c3c',
+                        }],
                     },
-                },
-            });
+                    options: {
+                        responsive: false,
+                        animation: false,
+                        scales: {
+                            y: {beginAtZero: true},
+                        },
+                    },
+                });
+            }
 
             // Histograma Uptime
             if (this.charts.histUt) this.charts.histUt.destroy();
 
-            const ctxUt = document.getElementById('chart-hist-uptime');
+            await this.esperarCanvasListo('chart-hist-uptime');
+            const ctxUt = this.getCanvasContext('chart-hist-uptime');
             const binsUt = dataUt.bins;
-            this.charts.histUt = new Chart(ctxUt, {
-                type: 'bar',
-                data: {
-                    labels: binsUt.map(b => `${b.inicio.toFixed(2)} - ${b.fin.toFixed(2)}`),
-                    datasets: [{
-                        label: 'Uptime (Horas)',
-                        data: binsUt.map(b => b.frecuencia),
-                        backgroundColor: '#2ecc71',
-                    }],
-                },
-                options: {
-                    responsive: true,
-                    scales: {
-                        y: {beginAtZero: true},
+            if (ctxUt) {
+                this.charts.histUt = new Chart(ctxUt, {
+                    type: 'bar',
+                    data: {
+                        labels: binsUt.map(b => `${b.inicio.toFixed(2)} - ${b.fin.toFixed(2)}`),
+                        datasets: [{
+                            label: 'Uptime (Horas)',
+                            data: binsUt.map(b => b.frecuencia),
+                            backgroundColor: '#2ecc71',
+                        }],
                     },
-                },
-            });
+                    options: {
+                        responsive: false,
+                        animation: false,
+                        scales: {
+                            y: {beginAtZero: true},
+                        },
+                    },
+                });
+            }
         },
     };
 }
