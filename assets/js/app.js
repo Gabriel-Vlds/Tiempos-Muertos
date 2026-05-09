@@ -1,4 +1,3 @@
-
 function dashboard() {
     return {
         // Estado drill down
