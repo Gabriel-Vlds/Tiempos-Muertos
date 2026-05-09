@@ -94,7 +94,7 @@ function dashboard() {
                 },
                 options: {
                     indexAxis: 'y',
-                    responsive: false,
+                    responsive: true,
                     animation: false,
                     onClick: (event, elements) => {
                         if (elements.length === 0) return;
@@ -173,7 +173,7 @@ function dashboard() {
                     }],
                 },
                 options: {
-                    responsive: false,
+                    responsive: true,
                     animation: false,
                     scales: {
                         x: {
@@ -236,7 +236,7 @@ function dashboard() {
                     }],
                 },
                 options: {
-                    responsive: false,
+                    responsive: true,
                     animation: false,
                     scales: {
                         y: {
@@ -294,7 +294,7 @@ function dashboard() {
                         }],
                     },
                     options: {
-                        responsive: false,
+                        responsive: true,
                         animation: false,
                         scales: {
                             y: {beginAtZero: true},
@@ -321,7 +321,7 @@ function dashboard() {
                         }],
                     },
                     options: {
-                        responsive: false,
+                        responsive: true,
                         animation: false,
                         scales: {
                             y: {beginAtZero: true},

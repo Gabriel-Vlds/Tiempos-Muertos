@@ -19,27 +19,33 @@
 
         <!--Filtros globales-->
     <section class="filtros">
-        <label>
-            Fecha inicio:
-            <input id="fecha-inicio" name="fechaIni" type="date" x-model="filtros.fechaIni">
-        </label>
-        
-        <label>
-            Fecha fin:
-            <input id="fecha-fin" name="fechaFin" type="date" x-model="filtros.fechaFin">
-        </label>
-
-        <label>
-            Peso horas:
-            <input id="peso-horas" name="pesoHoras" type="range" min="0" max="1" step="0.1" x-model="filtros.pesoHoras">
-            <span x-text="filtros.pesoHoras"></span>
-        </label>
+        <div class="filtros-fechas">
             <label>
-                Peso eventos:
-                <input id="peso-eventos" name="pesoEventos" type="range" min="0" max="1" step="0.1" x-model="filtros.pesoEventos">
-                <span x-text="filtros.pesoEventos"></span>
+                Fecha inicio:
+                <input id="fecha-inicio" name="fechaIni" type="date" x-model="filtros.fechaIni">
             </label>
-        <button #boton-aplicar @click="cargarPonderacion()">Aplicar</button>
+
+            <label>
+                Fecha fin:
+                <input id="fecha-fin" name="fechaFin" type="date" x-model="filtros.fechaFin">
+            </label>
+        </div>
+
+        <div class="filtros-controles">
+            <div class="filtros-pesos">
+                <label>
+                    Peso horas:
+                    <input id="peso-horas" name="pesoHoras" type="range" min="0" max="1" step="0.1" x-model="filtros.pesoHoras">
+                    <span x-text="filtros.pesoHoras"></span>
+                </label>
+                <label>
+                    Peso eventos:
+                    <input id="peso-eventos" name="pesoEventos" type="range" min="0" max="1" step="0.1" x-model="filtros.pesoEventos">
+                    <span x-text="filtros.pesoEventos"></span>
+                    <button #boton-aplicar @click="cargarPonderacion()">Aplicar</button>
+                </label>
+            </div>
+        </div>
     </section>
 
     <!--Breadcrumb del drill down-->
