@@ -92,7 +92,7 @@
         <h2>Estadisticas del codigo <span x-text="seleccion.codigo"></span></h2>
         <h3>Distribucion Downtime</h3>
         <canvas id="chart-hist-downtime" width="1200" height="600"></canvas>
-        <table class="tabla-intervalos" x-show="datosEstadisticas.downtime && datosEstadisticas.downtime.bins && datosEstadisticas.downtime.bins.length">
+        <table class="tabla-intervalos" x-show="datosEstadisticas.downtime?.bins?.length > 0">
             <thead>
                 <tr>
                     <th>Intervalo</th>
@@ -102,7 +102,7 @@
                 </tr>
             </thead>
             <tbody>
-                <template x-for="bin in datosEstadisticas.downtime.bins" :key="bin.inicio + '-' + bin.fin">
+                <template x-for="bin in datosEstadisticas.downtime?.bins || []" :key="bin.inicio + '-' + bin.fin">
                     <tr>
                         <td><span x-text="bin.inicio.toFixed(2) + ' - ' + bin.fin.toFixed(2)"></span></td>
                         <td><span x-text="bin.frecuencia"></span></td>
@@ -114,7 +114,7 @@
         </table>
         <h3>Distribucion de Uptime</h3>
         <canvas id="chart-hist-uptime" width="1200" height="600"></canvas>
-        <table class="tabla-intervalos" x-show="datosEstadisticas.uptime && datosEstadisticas.uptime.bins && datosEstadisticas.uptime.bins.length">
+        <table class="tabla-intervalos" x-show="datosEstadisticas.uptime?.bins?.length > 0">
             <thead>
                 <tr>
                     <th>Intervalo</th>
@@ -124,7 +124,7 @@
                 </tr>
             </thead>
             <tbody>
-                <template x-for="bin in datosEstadisticas.uptime.bins" :key="bin.inicio + '-' + bin.fin">
+                <template x-for="bin in datosEstadisticas.uptime?.bins || []" :key="bin.inicio + '-' + bin.fin">
                     <tr>
                         <td><span x-text="bin.inicio.toFixed(2) + ' - ' + bin.fin.toFixed(2)"></span></td>
                         <td><span x-text="bin.frecuencia"></span></td>

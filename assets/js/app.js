@@ -211,6 +211,7 @@ function dashboard() {
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const data = await res.json();
                 await this.dibujarTendencia(data);
+                await this.cargarUptimeVsDowntime();
             } catch (err) {
                 console.error('Error cargando tendencia:', err);
                 alert('Error al cargar tendencia. Revisa la consola.');
@@ -241,6 +242,121 @@ function dashboard() {
                         y: {
                             beginAtZero: true,
                             title: {display: true, text: 'Horas'},
+                        },
+                    },
+                },
+            });
+        },
+
+        async cargarUptimeVsDowntime() {
+            const params = new URLSearchParams({
+                planta: this.seleccion.planta,
+                mini: this.seleccion.mini,
+                equipo: this.seleccion.equipo,
+            });
+
+            try {
+                const res = await fetch(`api/uptime_vs_downtime.php?${params}`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const rows = await res.json();
+                await this.dibujarUptimeVsDowntime(rows);
+            } catch (err) {
+                console.error('Error cargando uptime vs downtime:', err);
+            }
+        },
+
+        async dibujarUptimeVsDowntime(rows) {
+            if (this.charts.uptimeVsDowntime) this.charts.uptimeVsDowntime.destroy();
+
+            await this.esperarCanvasListo('chart-uptime');
+            const ctx = this.getCanvasContext('chart-uptime');
+            if (!ctx) return;
+
+            const mesesOrden = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+            const meses = [...new Set(rows.map(row => row.NombreMes))].sort((a, b) => mesesOrden.indexOf(a) - mesesOrden.indexOf(b));
+            const codigos = [...new Set(rows.map(row => row.Codigo))].sort().reverse();
+
+            const diasPorMes = {
+                Ene: 31, Feb: 28, Mar: 31, Abr: 30, May: 31, Jun: 30,
+                Jul: 31, Ago: 31, Sep: 30, Oct: 31, Nov: 30, Dic: 31,
+            };
+
+            // Crear paleta de colores consistente por código (rojos y naranjas para downtime)
+            const colorMap = {};
+            const coloresDowntime = [
+                '#c0392b', '#e74c3c', '#ec7063', '#f1948a', '#f5b7b1',
+                '#fdedec', '#d7bde2', '#c39bd3', '#af7ac5', '#9b59b6',
+                '#884ea0', '#76448a', '#6c3483', '#5b2c6f', '#4a235a',
+            ];
+            codigos.forEach((codigo, idx) => {
+                colorMap[codigo] = coloresDowntime[idx % coloresDowntime.length];
+            });
+
+            // Calcular totales por mes
+            const totalHorasPorMes = Object.fromEntries(meses.map(mes => [mes, 0]));
+            for (const row of rows) {
+                totalHorasPorMes[row.NombreMes] = (totalHorasPorMes[row.NombreMes] || 0) + Number(row.TotalHoras || 0);
+            }
+
+            // Crear dataset por cada código (en orden)
+            const datasets = codigos.map(codigo => ({
+                label: codigo,
+                data: meses.map(mes => {
+                    const row = rows.find(item => item.NombreMes === mes && item.Codigo === codigo);
+                    return row ? Number(row.TotalHoras || 0) : 0;
+                }),
+                backgroundColor: colorMap[codigo],
+                borderColor: '#000',
+                borderWidth: 0.5,
+                stack: 'tiempo',
+            }));
+
+            // Agregar uptime como último dataset
+            datasets.push({
+                label: 'Uptime',
+                data: meses.map(mes => {
+                    const horasMes = totalHorasPorMes[mes] || 0;
+                    const horasDisponibles = (diasPorMes[mes] || 30) * 24;
+                    return Math.max(horasDisponibles - horasMes, 0);
+                }),
+                backgroundColor: '#2ecc71',
+                borderColor: '#27ae60',
+                borderWidth: 0.5,
+                stack: 'tiempo',
+            });
+
+            this.charts.uptimeVsDowntime = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: meses,
+                    datasets,
+                },
+                options: {
+                    responsive: true,
+                    animation: false,
+                    indexAxis: undefined,
+                    scales: {
+                        x: { stacked: true },
+                        y: {
+                            stacked: true,
+                            beginAtZero: true,
+                            ticks: { beginAtZero: true },
+                        },
+                    },
+                    plugins: {
+                        legend: {
+                            position: 'right',
+                            labels: {
+                                padding: 15,
+                                font: { size: 11 },
+                            },
+                        },
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false,
+                            callbacks: {
+                                label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y.toFixed(1)}h`,
+                            },
                         },
                     },
                 },
