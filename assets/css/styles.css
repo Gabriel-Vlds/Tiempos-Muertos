@@ -7,36 +7,36 @@
 body{
     font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
     background: linear-gradient(#1b1b1b, #333);
-    padding: 20px;
+    padding: 1.25rem;
 }
 
 header{
     font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
     color: white;
-    padding: 20px;
+    padding: 1.25rem;
 }
 
 header{
-    margin-bottom: 20px;
-    padding-bottom: 10px;
-    border-bottom: 2px solid;
+    margin-bottom: 1.25rem;
+    padding-bottom: 0.625rem;
+    border-bottom: 0.125rem solid;
 }
 
 h1 {font-size: 1.8rem; 
     color: white;
 }
-h2 {font-size: 1.3rem; margin-bottom: 10px;}
-h3 {font-size: 1.1rem; margin: 20px 0 10px}
-p  {color: white; margin: 10px;}
+h2 {font-size: 1.3rem; margin-bottom: 0.625rem;}
+h3 {font-size: 1.1rem; margin: 1.25rem 0 0.625rem}
+p  {color: white; margin: 0.625rem;}
 
 
 .controles{
     background: white;
-    padding: 15px;
-    border-radius: 8px;
-    margin-bottom: 20px;
+    padding: 0.9375rem;
+    border-radius: 0.5rem;
+    margin-bottom: 1.25rem;
     display: flex;
-    gap: 20px;
+    gap: 1.25rem;
     flex-wrap: wrap;
     align-items: center;
 }
@@ -45,15 +45,15 @@ p  {color: white; margin: 10px;}
     display: flex;
     flex-direction: column;
     font-size: 0.9rem;
-    gap: 4px;
+    gap: 0.25rem;
 }
 
 .controles button{
     background: #333;
     color: white;
     border: none;
-    padding: 10px 20px;
-    border-radius: 4px;
+    padding: 0.625rem 1.25rem;
+    border-radius: 0.25rem;
     cursor: pointer;
     font-size: 1rem;
 }
@@ -62,24 +62,26 @@ p  {color: white; margin: 10px;}
 
 .breadcrumb{
     background: #f5f5f5;
-    padding: 10px 15px;
-    border-radius: 2px;
-    margin-bottom: 20px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.625rem 0.9375rem;
+    border-radius: 0.125rem;
+    margin-bottom: 1.25rem;
     font-size: 0.95rem;
-    gap: 5%;
-
 }
 
 .breadcrumb button{
     background: #1b1b1b;
     border: none;
-    border-radius: 4px;
+    border-radius: 0.25rem;
     color: #f5f5f5;
     cursor: pointer;
     font-size: inherit;
     font-weight: bold;
     font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
-    padding: 1%;
+    padding: 0.625rem;
     
 }
 
@@ -87,20 +89,23 @@ p  {color: white; margin: 10px;}
 
 .seccion-grafica{
     background: white;
-    padding: 20px;
-    border-radius: 0px;
-    margin-bottom: 20x;
+    padding: 1.25rem;
+    border-radius: 0rem;
+    margin-bottom: 1.25rem;
 }
 
 .seccion-grafica canvas{
-    max-height: 600px;
+    width: 100% !important;
+    display: block;
+    max-width: 100%;
+    max-height: 37.5rem;
 }
 
 .acciones-codigo{
-    margin-top: 20px;
-    padding: 15px;
+    margin-top: 1.25rem;
+    padding: 0.9375rem;
     background: #333;
-    border-radius: 4px;
+    border-radius: 0.25rem;
 
 }
 
@@ -108,10 +113,10 @@ p  {color: white; margin: 10px;}
     background: black;
     color: #f5f5f5;
     border: none;
-    padding: 8px 16px;
-    border-radius: 4px;
+    padding: 0.5rem 1rem;
+    border-radius: 0.25rem;
     cursor: pointer;
-    margin-right: 10px;
+    margin-right: 0.625rem;
 }
 
 .acciones-codigo button:hover {background: #f08080;}
@@ -119,13 +124,16 @@ p  {color: white; margin: 10px;}
 .tabla-intervalos {
     width: 100%;
     border-collapse: collapse;
-    margin-top: 15px;
+    margin-top: 0.9375rem;
+    display: block;
+    overflow-x: auto;
 }
 .tabla-intervalos th,
 .tabla-intervalos td {
-    border: 1px solid #ddd;
-    padding: 8px;
+    border: 0.0625rem solid #ddd;
+    padding: 0.5rem;
     text-align: center;
+    white-space: nowrap;
 }
 .tabla-intervalos th {
     background: #f5f5f5;
@@ -134,12 +142,210 @@ p  {color: white; margin: 10px;}
 
 .filtros{
     background: #f5f5f5;
-    border-radius: 2px;
+    border-radius: 0.125rem;
     display: flex;
-    flex-direction: grid;
-    gap: 15px;
-    padding: 15px;  
+    flex-direction: column;
+    gap: 0.7rem;
+    padding: 0.9375rem;  
     color: #333;
     font-weight: bolder; 
     font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+}
+
+.filtros-fechas,
+.filtros-controles,
+.filtros-pesos{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.filtros-fechas{
+    justify-content: flex-start;
+}
+
+.filtros-controles{
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.filtros-pesos{
+    flex: 1 1 auto;
+}
+
+.filtros-acciones{
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+}
+
+/* Align filter labels horizontally on desktop so sliders sit inline with date inputs */
+.filtros label {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+/* Restrict range width on desktop so it doesn't stretch entire row */
+.filtros input[type="range"] {
+    width: 10rem;
+    display: inline-block;
+    height: 1.4rem;
+    vertical-align: middle;
+}
+
+/* Range slider styling */
+input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    background: transparent;
+    height: 1.1rem;
+}
+input[type="range"]:focus { outline: none; }
+
+input[type="range"]::-webkit-slider-runnable-track {
+    height: 1.1rem;
+    background: #ddd;
+    border-radius: 0.5rem;
+}
+input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 1.1rem;
+    height: 1.1rem;
+    margin-top: -0.05rem;
+    border-radius: 50%;
+    background: #f08080;
+    box-shadow: 0 0 0 6px rgba(240,128,128,0.08);
+}
+
+input[type="range"]::-moz-range-track {
+    height: 1.1rem;
+    background: #ddd;
+    border-radius: 0.5rem;
+}
+input[type="range"]::-moz-range-thumb {
+    width: 1.1rem;
+    height: 1.1rem;
+    border-radius: 50%;
+    background: #f08080;
+    border: none;
+}
+
+
+.filtros label span { margin-left: 0.5rem; font-weight: normal; }
+
+.filtros button{
+    background: #1b1b1b;
+    color: #f5f5f5;
+    border: none;
+    border-radius: 0.25rem;
+    cursor: pointer;
+    font-size: 1rem;
+    font-weight: bold;
+    padding: 0.625rem 1.25rem;
+}
+
+.filtros button:hover {
+    background: #f08080;
+}
+
+@media (max-width: 48rem) {
+    body{
+        padding: 0.75rem;
+    }
+
+    header,
+    .seccion-grafica,
+    .filtros{
+        padding: 0.875rem;
+    }
+
+    h1{
+        font-size: 1.5rem;
+    }
+
+    h2{
+        font-size: 1.15rem;
+    }
+
+    h3{
+        font-size: 1rem;
+    }
+
+    .breadcrumb{
+        padding: 0.5rem 0.75rem;
+    }
+
+    .breadcrumb button,
+    .acciones-codigo button,
+    .controles button{
+        width: 100%;
+    }
+
+    .filtros-fechas,
+    .filtros-controles,
+    .filtros-pesos,
+    .filtros-acciones{
+        width: 100%;
+    }
+
+    .filtros label{
+        width: 100%;
+    }
+
+    .filtros input[type="date"],
+    .filtros input[type="range"]{
+        width: 100%;
+    }
+
+    .filtros button{
+        width: 100%;
+    }
+
+    .seccion-grafica canvas{
+        max-height: 20rem;
+    }
+}
+
+@media (min-width: 48rem) {
+    .filtros-fechas{
+        gap: 0.75rem;
+    }
+
+    .filtros-pesos{
+        gap: 0.90rem;
+        align-items: center;
+    }
+
+    .filtros label {
+        flex: 0 0 auto;
+        padding-top: 0.25rem;
+        padding-bottom: 0.25rem;
+    }
+
+    .filtros input[type="date"] {
+        width: 10rem;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+    }
+    .filtros input[type="range"] {
+        width: 10rem;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+    }
+
+    .filtros-acciones{
+        align-items: center;
+    }
+
+    .filtros button{
+        min-width: 6.25rem;
+        width: auto;
+        padding: 0.45rem 0.8rem;
+        font-size: 0.9rem;
+        align-self: center;
+    }
 }
