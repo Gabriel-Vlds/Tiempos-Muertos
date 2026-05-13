@@ -31,7 +31,7 @@ La aplicación funciona como un panel de análisis con navegación progresiva: c
    - Tablas con densidad de probabilidad acumulada
    - Útil para análisis estadístico y predicción
 
-### Arquitectura Técnica
+### Arquitectura
 
 **Frontend:**
 - HTML5 con Alpine.js para estado reactivo
@@ -66,7 +66,6 @@ tiempos_muertos/
 ├── index.html              Página principal de la aplicación
 ├── README.md              Documentación del proyecto
 ├── QUICKSTART.md          Guía de inicio rápido
-├── SECURITY_AUDIT.md      Análisis de seguridad y código muerto
 ├── api/
 │   ├── ponderacion.php    Ranking de equipos por riesgo
 │   ├── riesgo.php         Códigos de falla por equipo
@@ -80,7 +79,7 @@ tiempos_muertos/
 │   └── js/
 │       └── app.js        Estado y lógica de Alpine.js
 ├── includes/
-│   ├── config.php        Credenciales de BD (no versionado)
+│   ├── config.php        Credenciales de BD 
 │   ├── config.example.php  Plantilla de configuración
 │   ├── db.php            Fábrica de conexión PDO
 │   ├── helpers.php       Validación y respuestas JSON
