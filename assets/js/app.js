@@ -74,6 +74,133 @@ function dashboard() {
             }
         },
 
+        getColorCodigo(codigo, activo = false) {
+            const colores = [
+                '#2563eb', '#f97316', '#16a34a', '#dc2626', '#7c3aed',
+                '#0f766e', '#db2777', '#ca8a04', '#0891b2', '#9333ea',
+            ];
+
+            let hash = 0;
+            for (let i = 0; i < codigo.length; i++) {
+                hash = ((hash << 5) - hash) + codigo.charCodeAt(i);
+                hash |= 0;
+            }
+
+            const color = colores[Math.abs(hash) % colores.length];
+            if (activo) return color;
+
+            const mapa = {
+                '#2563eb': 'rgba(37, 99, 235, 0.82)',
+                '#f97316': 'rgba(249, 115, 22, 0.82)',
+                '#16a34a': 'rgba(22, 163, 74, 0.82)',
+                '#dc2626': 'rgba(220, 38, 38, 0.82)',
+                '#7c3aed': 'rgba(124, 58, 237, 0.82)',
+                '#0f766e': 'rgba(15, 118, 110, 0.82)',
+                '#db2777': 'rgba(219, 39, 119, 0.82)',
+                '#ca8a04': 'rgba(202, 138, 4, 0.82)',
+                '#0891b2': 'rgba(8, 145, 178, 0.82)',
+                '#9333ea': 'rgba(147, 51, 234, 0.82)',
+            };
+
+            return mapa[color] || 'rgba(100, 116, 139, 0.82)';
+        },
+
+        async dibujarUptimeVsDowntime(datos) {
+            if (this.charts.uptimeVsDowntime) this.charts.uptimeVsDowntime.destroy();
+
+            await this.esperarCanvasListo('chart-uptime');
+            const ctx = this.getCanvasContext('chart-uptime');
+            if (!ctx) return;
+
+            // Validar que datos sea un array válido
+            if (!Array.isArray(datos) || datos.length === 0) {
+                console.warn('No hay datos para uptime vs downtime');
+                return;
+            }
+
+            const mesesMap = new Map();
+            for (const fila of datos) {
+                if (!mesesMap.has(Number(fila.Mes))) {
+                    mesesMap.set(Number(fila.Mes), fila.NombreMes);
+                }
+            }
+
+            const meses = [...mesesMap.entries()]
+                .sort((a, b) => a[0] - b[0])
+                .map(([mes, nombreMes]) => ({ mes, nombreMes }));
+
+            const codigos = [...new Set(datos.map(row => row.Codigo))];
+            const anioActual = new Date().getFullYear();
+
+            const porCodigo = new Map();
+            for (const codigo of codigos) {
+                porCodigo.set(codigo, new Array(meses.length).fill(0));
+            }
+
+            const downtimePorMes = new Array(meses.length).fill(0);
+
+            for (let indice = 0; indice < meses.length; indice++) {
+                const mes = meses[indice].mes;
+                const filasMes = datos.filter(row => Number(row.Mes) === Number(mes));
+
+                for (const fila of filasMes) {
+                    const valor = Number(fila.TotalHoras) || 0;
+                    porCodigo.get(fila.Codigo)[indice] = valor;
+                    downtimePorMes[indice] += valor;
+                }
+            }
+
+            const datasets = [{
+                label: 'Uptime',
+                data: meses.map((mes, indice) => {
+                    const diasDelMes = new Date(anioActual, mes.mes, 0).getDate();
+                    return (diasDelMes * 24) - downtimePorMes[indice];
+                }),
+                stack: 'tiempo',
+                backgroundColor: 'rgba(148, 163, 184, 0.65)',
+                borderColor: 'rgba(100, 116, 139, 1)',
+                borderWidth: 1,
+            }];
+
+            datasets.push(...codigos.map(codigo => ({
+                label: codigo,
+                data: porCodigo.get(codigo),
+                stack: 'tiempo',
+                backgroundColor: this.getColorCodigo(codigo, codigo === this.seleccion.codigo),
+                borderColor: '#111827',
+                borderWidth: codigo === this.seleccion.codigo ? 3 : 2,
+            })));
+
+            this.charts.uptimeVsDowntime = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: meses.map(mes => mes.nombreMes),
+                    datasets,
+                },
+                options: {
+                    responsive: true,
+                    animation: false,
+                    scales: {
+                        x: {
+                            stacked: true,
+                        },
+                        y: {
+                            stacked: true,
+                            beginAtZero: true,
+                            title: {display: true, text: 'Horas por mes'},
+                        },
+                    },
+                    plugins: {
+                        tooltip: {
+                            callbacks: {
+                                label: (ctx) => `${ctx.dataset.label}: ${Number(ctx.raw).toFixed(2)} h`,
+                            },
+                        },
+                    },
+                },
+            });
+        },
+
         async dibujarPonderacion(datos) {
             if (this.charts.ponderacion) this.charts.ponderacion.destroy();
 
@@ -115,17 +242,28 @@ function dashboard() {
             if (nuevoPaso === 2) {
                 await this.cargarRiesgo();
             } else if (nuevoPaso === 3) {
-                await this.cargarTendencia();
+                await Promise.all([
+                    this.cargarTendencia(),
+                    this.cargarUptimeVsDowntime(),
+                ]);
             } else if (nuevoPaso === 4) {
                 await this.cargarEstadisticas();
             }
         },
 
-        volverA(paso) {
+        async volverA(paso) {
             this.paso = paso;
             if (paso < 3) {
                 this.seleccion.codigo = null;
                 this.seleccion.descripcion = null;
+                return;
+            }
+
+            if (paso === 3 && this.seleccion.codigo) {
+                await Promise.all([
+                    this.cargarTendencia(),
+                    this.cargarUptimeVsDowntime(),
+                ]);
             }
         },
 
@@ -205,16 +343,50 @@ function dashboard() {
                 mini: this.seleccion.mini,
                 equipo: this.seleccion.equipo,
                 codigo: this.seleccion.codigo,
+                descripcion: this.seleccion.descripcion,
+                fechaIni: this.filtros.fechaIni,
+                fechaFin: this.filtros.fechaFin,
             });
             try {
                 const res = await fetch(`api/tendencia.php?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const data = await res.json();
+                
+                if (data.error) {
+                    console.error('Error del servidor:', data.error);
+                    return;
+                }
+                
                 await this.dibujarTendencia(data);
-                await this.cargarUptimeVsDowntime();
             } catch (err) {
                 console.error('Error cargando tendencia:', err);
                 alert('Error al cargar tendencia. Revisa la consola.');
+            }
+        },
+
+        async cargarUptimeVsDowntime() {
+            const params = new URLSearchParams({
+                planta: this.seleccion.planta,
+                mini: this.seleccion.mini,
+                equipo: this.seleccion.equipo,
+                fechaIni: this.filtros.fechaIni,
+                fechaFin: this.filtros.fechaFin,
+            });
+
+            try {
+                const res = await fetch(`api/uptime_vs_downtime.php?${params}`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                
+                if (data.error) {
+                    console.error('Error del servidor:', data.error);
+                    return;
+                }
+                
+                await this.dibujarUptimeVsDowntime(data);
+            } catch (err) {
+                console.error('Error cargando uptime vs downtime:', err);
+                alert('Error al cargar uptime vs downtime. Revisa la consola.');
             }
         },
 
@@ -248,120 +420,7 @@ function dashboard() {
             });
         },
 
-        async cargarUptimeVsDowntime() {
-            const params = new URLSearchParams({
-                planta: this.seleccion.planta,
-                mini: this.seleccion.mini,
-                equipo: this.seleccion.equipo,
-            });
-
-            try {
-                const res = await fetch(`api/uptime_vs_downtime.php?${params}`);
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                const rows = await res.json();
-                await this.dibujarUptimeVsDowntime(rows);
-            } catch (err) {
-                console.error('Error cargando uptime vs downtime:', err);
-            }
-        },
-
-        async dibujarUptimeVsDowntime(rows) {
-            if (this.charts.uptimeVsDowntime) this.charts.uptimeVsDowntime.destroy();
-
-            await this.esperarCanvasListo('chart-uptime');
-            const ctx = this.getCanvasContext('chart-uptime');
-            if (!ctx) return;
-
-            const mesesOrden = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-            const meses = [...new Set(rows.map(row => row.NombreMes))].sort((a, b) => mesesOrden.indexOf(a) - mesesOrden.indexOf(b));
-            const codigos = [...new Set(rows.map(row => row.Codigo))].sort().reverse();
-
-            const diasPorMes = {
-                Ene: 31, Feb: 28, Mar: 31, Abr: 30, May: 31, Jun: 30,
-                Jul: 31, Ago: 31, Sep: 30, Oct: 31, Nov: 30, Dic: 31,
-            };
-
-            // Crear paleta de colores consistente por código (rojos y naranjas para downtime)
-            const colorMap = {};
-            const coloresDowntime = [
-                '#c0392b', '#e74c3c', '#ec7063', '#f1948a', '#f5b7b1',
-                '#fdedec', '#d7bde2', '#c39bd3', '#af7ac5', '#9b59b6',
-                '#884ea0', '#76448a', '#6c3483', '#5b2c6f', '#4a235a',
-            ];
-            codigos.forEach((codigo, idx) => {
-                colorMap[codigo] = coloresDowntime[idx % coloresDowntime.length];
-            });
-
-            // Calcular totales por mes
-            const totalHorasPorMes = Object.fromEntries(meses.map(mes => [mes, 0]));
-            for (const row of rows) {
-                totalHorasPorMes[row.NombreMes] = (totalHorasPorMes[row.NombreMes] || 0) + Number(row.TotalHoras || 0);
-            }
-
-            // Crear dataset por cada código (en orden)
-            const datasets = codigos.map(codigo => ({
-                label: codigo,
-                data: meses.map(mes => {
-                    const row = rows.find(item => item.NombreMes === mes && item.Codigo === codigo);
-                    return row ? Number(row.TotalHoras || 0) : 0;
-                }),
-                backgroundColor: colorMap[codigo],
-                borderColor: '#000',
-                borderWidth: 0.5,
-                stack: 'tiempo',
-            }));
-
-            // Agregar uptime como último dataset
-            datasets.push({
-                label: 'Uptime',
-                data: meses.map(mes => {
-                    const horasMes = totalHorasPorMes[mes] || 0;
-                    const horasDisponibles = (diasPorMes[mes] || 30) * 24;
-                    return Math.max(horasDisponibles - horasMes, 0);
-                }),
-                backgroundColor: '#2ecc71',
-                borderColor: '#27ae60',
-                borderWidth: 0.5,
-                stack: 'tiempo',
-            });
-
-            this.charts.uptimeVsDowntime = new Chart(ctx, {
-                type: 'bar',
-                data: {
-                    labels: meses,
-                    datasets,
-                },
-                options: {
-                    responsive: true,
-                    animation: false,
-                    indexAxis: undefined,
-                    scales: {
-                        x: { stacked: true },
-                        y: {
-                            stacked: true,
-                            beginAtZero: true,
-                            ticks: { beginAtZero: true },
-                        },
-                    },
-                    plugins: {
-                        legend: {
-                            position: 'right',
-                            labels: {
-                                padding: 15,
-                                font: { size: 11 },
-                            },
-                        },
-                        tooltip: {
-                            mode: 'index',
-                            intersect: false,
-                            callbacks: {
-                                label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y.toFixed(1)}h`,
-                            },
-                        },
-                    },
-                },
-            });
-        },
+        
 
         async cargarEstadisticas() {
             const paramsDt = new URLSearchParams({
@@ -371,6 +430,7 @@ function dashboard() {
                 mini: this.seleccion.mini,
                 equipo: this.seleccion.equipo,
                 codigo: this.seleccion.codigo,
+                descripcion: this.seleccion.descripcion,
             });
             
             try {

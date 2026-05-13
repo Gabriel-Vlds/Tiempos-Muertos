@@ -4,6 +4,7 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>Análisis de Tiempos Muertos</title>
+        <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231f2937'/%3E%3Ctext x='50%25' y='56%25' text-anchor='middle' font-size='34' fill='white' font-family='Arial, sans-serif'%3ETM%3C/text%3E%3C/svg%3E">
         <link rel="stylesheet" href="assets/css/styles.css">
 
         <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
@@ -92,7 +93,7 @@
         <h2>Estadisticas del codigo <span x-text="seleccion.codigo"></span></h2>
         <h3>Distribucion Downtime</h3>
         <canvas id="chart-hist-downtime" width="1200" height="600"></canvas>
-        <table class="tabla-intervalos" x-show="datosEstadisticas.downtime?.bins?.length > 0">
+        <table class="tabla-intervalos" x-show="datosEstadisticas.downtime && datosEstadisticas.downtime.bins && datosEstadisticas.downtime.bins.length">
             <thead>
                 <tr>
                     <th>Intervalo</th>
@@ -102,7 +103,7 @@
                 </tr>
             </thead>
             <tbody>
-                <template x-for="bin in datosEstadisticas.downtime?.bins || []" :key="bin.inicio + '-' + bin.fin">
+                <template x-for="bin in datosEstadisticas.downtime.bins" :key="bin.inicio + '-' + bin.fin">
                     <tr>
                         <td><span x-text="bin.inicio.toFixed(2) + ' - ' + bin.fin.toFixed(2)"></span></td>
                         <td><span x-text="bin.frecuencia"></span></td>
@@ -114,7 +115,7 @@
         </table>
         <h3>Distribucion de Uptime</h3>
         <canvas id="chart-hist-uptime" width="1200" height="600"></canvas>
-        <table class="tabla-intervalos" x-show="datosEstadisticas.uptime?.bins?.length > 0">
+        <table class="tabla-intervalos" x-show="datosEstadisticas.uptime && datosEstadisticas.uptime.bins && datosEstadisticas.uptime.bins.length">
             <thead>
                 <tr>
                     <th>Intervalo</th>
@@ -124,7 +125,7 @@
                 </tr>
             </thead>
             <tbody>
-                <template x-for="bin in datosEstadisticas.uptime?.bins || []" :key="bin.inicio + '-' + bin.fin">
+                <template x-for="bin in datosEstadisticas.uptime.bins" :key="bin.inicio + '-' + bin.fin">
                     <tr>
                         <td><span x-text="bin.inicio.toFixed(2) + ' - ' + bin.fin.toFixed(2)"></span></td>
                         <td><span x-text="bin.frecuencia"></span></td>

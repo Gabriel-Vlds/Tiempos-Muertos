@@ -1,10 +1,43 @@
-#Archivos con credenciales
+# Configuracion y credenciales
 includes/config.php
+.env
+.env.local
+.env.*.local
 
-#Carpetas del sistema
+# Sistema operativo
 .DS_Store
 Thumbs.db
+.directory
 
-#Archivos temporales php
+# IDE y editores
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.c9/
+*.sublime-workspace
+
+# Logs
 *.log
+logs/
+*.log.*
+
+# Temporales
+*.tmp
+*.bak
+.tmp/
+tmp/
+
+# Dependencias locales
+vendor/
+node_modules/
+
+# Caché
+.phpstorm.meta.php
+phpstorm.meta.xml
+.cache/
+__pycache__/
 
