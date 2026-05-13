@@ -1,215 +1,227 @@
-# Sistema de Análisis de Tiempos Muertos
+# Tiempos Muertos - Dashboard de Análisis
 
-## Descripción del Proyecto
+## Descripción General
 
-Sistema web de análisis y visualización de **tiempos muertos** (downtime) en equipos industriales. Permite a los operadores identificar patrones de fallas, tendencias y estadísticas distribucionales de paradas no programadas en plantas manufactureras.
+Tiempos Muertos es una aplicación web para analizar tiempos de inactividad de equipos industriales. Permite identificar equipos problemáticos, ver los códigos de falla más frecuentes y analizar tendencias históricas con gráficos interactivos.
 
-**Objetivo Principal**: Proporcionar un análisis progresivo mediante drill-down interactivo para identificar qué equipos fallan más, cuáles son los códigos de falla predominantes, y cómo evolucionan los tiempos muertos a lo largo del tiempo.
+La aplicación funciona como un panel de análisis con navegación progresiva: comenzando con un ranking de equipos, bajando a códigos de falla específicos, visualizando tendencias mensuales y terminando con distribuciones estadísticas de downtime y uptime.
 
----
+## Cómo Funciona
 
-## Arquitectura Técnica
+### Flujo Principal
 
-### Stack Tecnológico
-- **Backend**: PHP 7.4+ con PDO (acceso a BD MySQL)
-- **Frontend**: Alpine.js 3.13 + Chart.js 4.4 (para visualización interactiva)
-- **Base de Datos**: MySQL (tabla `tm_uptime`)
-- **Servidor Web**: Apache 2.4
+1. **Ponderación de Equipos** (Paso 1)
+   - Muestra un ranking de los 20 equipos con mayor impacto
+   - Calcula el impacto combinando horas de inactividad y número de eventos
+   - Permite ajustar los pesos de estos dos factores en tiempo real
+   - Filtros por rango de fechas
 
----
+2. **Riesgo por Código de Falla** (Paso 2)
+   - Al seleccionar un equipo, se muestran sus códigos de falla
+   - Gráfico de dispersión: eje X = horas de inactividad, eje Y = número de eventos
+   - Identifica qué códigos de falla son más críticos
 
-## Flujo de la Aplicación: 4 Niveles de Drill-Down
+3. **Tendencia y Comparación** (Paso 3)
+   - Gráfico de tendencia mensual del código seleccionado
+   - Gráfico apilado de downtime vs uptime por mes
+   - Permite ver si el problema está mejorando o empeorando
 
-### **Paso 1: Ponderación (Top 20 Equipos)**
-**Propósito**: Mostrar los 20 equipos con mayor riesgo global.
+4. **Estadísticas Detalladas** (Paso 4)
+   - Histogramas de distribución de downtime y uptime
+   - Tablas con densidad de probabilidad acumulada
+   - Útil para análisis estadístico y predicción
 
-**Entrada**: Rango de fechas, pesos de normalización (Horas y Eventos)
+### Arquitectura Técnica
 
+**Frontend:**
+- HTML5 con Alpine.js para estado reactivo
+- Chart.js para gráficos interactivos
+- CSS personalizado sin frameworks externos
+- SPA (Single Page Application) sin proceso de compilación
 
+**Backend:**
+- PHP 8.x con POO y manejo de errores
+- MySQL con PDO para consultas seguras
+- Endpoints RESTful devolviendo JSON
+- Validación de parámetros en todos los endpoints
 
-**Usuario**: Hace clic en un equipo → Avanza a Paso 2
+**Base de Datos:**
+- Tabla principal: `tm_uptime`
+- Contiene registros de cada evento de inactividad
+- Campos: fecha, planta, equipo, código de falla, horas, uptime, etc.
+- Particionada por planta para optimizar consultas
 
-**Endpoint**: `GET /api/ponderacion.php`
-- Parámetros: `fechaIni`, `fechaFin`, `pesoHoras`, `pesoEventos`
+## Stack Técnico
 
----
+- **Servidor**: PHP 8.x + Apache/servidor web
+- **Base de Datos**: MySQL 8.x
+- **Frontend**: HTML5, CSS3, JavaScript (ES6+)
+- **Librerías Frontend**: Alpine.js 3.x, Chart.js 4.x
+- **Persistencia**: PDO (PHP Data Objects)
 
-### **Paso 2: Riesgo por Códigos de Falla**
-**Propósito**: Para un equipo seleccionado, mostrar qué códigos de falla ocurren más y con mayor duración.
+## Estructura del Proyecto
 
-**Entrada**: Equipo seleccionado + rango de fechas
-
-**Lógica**:
-- Agrupa todos los eventos del equipo por `Codigo` (identificador de falla)
-- Suma total de horas de downtime por código
-- Cuenta total de eventos por código
-- Se muestra como gráfico scatter (X = Eventos, Y = Horas)
-
-**Usuario**: Hace clic en un código → Se activa panel de opciones:
-- **Ver Tendencias** → Paso 3a
-- **Ver Estadísticas** → Paso 4
-
-**Endpoint**: `GET /api/riesgo.php`
-- Parámetros: `initialDate`, `finalDate`, `planta`, `mini`, `equipo`
-- Respuesta: Array de `{Codigo, Descripcion, TotalHoras, TotalEventos}`
-
----
-
-### **Paso 3a: Tendencia Mensual (Evolución Temporal)**
-**Propósito**: Visualizar cómo evolucionan los tiempos muertos de un código específico mes a mes en el año actual.
-
-**Entrada**: Código de falla seleccionado
-
-**Lógica**:
-- Filtra solo registros del año actual
-- Agrupa por mes el total de horas de downtime
-- Genera línea temporal
-
-**Visualización**: Gráfico de línea mostrando tendencia creciente/decreciente
-
-**Endpoint**: `GET /api/tendencia.php`
-- Parámetros: `planta`, `mini`, `equipo`, `codigo`, `descripcion`
-- Respuesta: Array de `{Mes, NombreMes, TotalHoras}`
-
----
-
-### **Paso 3b: Uptime vs Downtime por Código**
-**Propósito**: Comparar visualmente uptime (disponibilidad) vs downtime para todos los códigos de falla en el equipo, destacando el código seleccionado.
-
-**Entrada**: Equipo seleccionado
-
-**Lógica**:
-1. Obtiene todos los códigos de falla y sus horas totales por mes
-2. Calcula: `Uptime_mes = (Días_mes × 24) - SUM(Downtime_todos_códigos_mes)`
-3. Genera barras apiladas por mes, con colores diferentes por código
-4. El código seleccionado aparece con **saturación máxima** para destacarlo
-
-**Visualización**: Gráfico de barras 100% apiladas (downtime códigos + uptime)
-
-**Endpoint**: `GET /api/uptime_vs_downtime.php`
-- Parámetros: `planta`, `mini`, `equipo`
-- Respuesta: Array de `{Mes, NombreMes, Codigo, TotalHoras}`
-
----
-
-### **Paso 4: Estadísticas Distribucionales**
-**Propósito**: Análisis estadístico exhaustivo de downtime/uptime usando histogramas con regla de Sturges.
-
-**Entrada**: Código + rango de fechas
-
-**Procesamiento** (Downtime y Uptime):
-1. **Extrae** todos los valores individuales de horas por evento
-2. **Calcula** número de clases: `k = 1 + 3.322 × log₁₀(n)`
-3. **Genera** `k` intervalos equiprobables en rango [min, max]
-4. **Cuenta** frecuencias en cada intervalo
-5. **Calcula**: 
-   - Densidad: `frecuencia / n`
-   - Densidad acumulada: suma acumulativa de densidades
-
-**Visualización**:
-- Histograma de frecuencias absolutas
-- Tabla con intervalos, frecuencias, densidades y densidades acumuladas
-
-**Endpoints**:
-- `GET /api/estadisticas_downtime.php`
-  - Parámetros: `initialDate`, `finalDate`, `planta`, `mini`, `equipo`, `codigo`, `descripcion`
-  - Respuesta: Array de `{Downtime}` (valores crudos)
-  
-- `GET /api/estadisticas_uptime.php`
-  - Parámetros: `initialDate`, `finalDate`, `planta`, `mini`, `equipo`, `codigo`, `descripcion`
-  - Respuesta: Array de `{Uptime}` (valores crudos)
-
----
-
-## Estado Actual del Desarrollo
-
-###  Completado
-
-#### Backend (APIs)
-- [x] **ponderacion.php**: Cálculo y ranking de equipos con ponderación normalizada
-- [x] **riesgo.php**: Agregación de códigos por equipo con filtro de fechas
-- [x] **tendencia.php**: Series temporales mensuales por código
-- [x] **uptime_vs_downtime.php**: Datos para gráfico de comparación
-- [x] **estadisticas_downtime.php**: Query de datos crudos para downtime
-- [x] **estadisticas_uptime.php**: Query de datos crudos para uptime
-- [x] **helpers.php**: Validación de fechas, manejo de parámetros, respuestas JSON
-- [x] **db.php**: Conexión PDO con manejo de errores
-- [x] **stats.php**: Función `aplicarPonderacion()` y `calcularHistograma()` (Sturges)
-
-#### Frontend (HTML/JS)
-- [x] **index.html**: Estructura base con breadcrumbs de navegación
-- [x] **app.js**: Lógica Alpine.js con métodos para cada paso
-
-###  En Progreso / Próximas Fases
-
-#### Fase 2: Tablas Estadísticas
-- [ ] Implementar generación de tablas con Sturges (downtime y uptime)
-- [ ] Cálculos de intervalos, densidades y acumuladas en frontend
-- [ ] Filtros de fechas en Paso 4
-
-#### Fase 3: Optimizaciones
-- [ ] Caché de queries para mejorar performance
-- [ ] Validación de permisos (si aplica multiusuario)
-- [ ] Mejora visual de gráficos y responsividad mobile
-
-#### Fase 4: Features Adicionales
-- [ ] Exportación a PDF/Excel
-- [ ] Alertas automáticas por umbrales
-- [ ] Comparativa entre periodos
-
----
-
-## Base de Datos
-
-### Tabla: `tm_uptime`
-
-| Campo | Tipo | Descripción |
-|-------|------|-------------|
-| ID | INT PK | Identificador único |
-| Fecha | DATE | Fecha del evento |
-| Planta | VARCHAR | Nombre de planta |
-| Mini | VARCHAR | Subsistema/mini-planta |
-| Equipo | VARCHAR | Nombre equipo |
-| Codigo | VARCHAR | Código de falla |
-| Descripcion | VARCHAR | Descripción del error |
-| Horas | FLOAT | Duración downtime en horas |
-| Uptime | FLOAT | Disponibilidad (24h - downtime) |
-| Programado | VARCHAR | Sí/No (distingue paradas planificadas) |
-
-**Índices recomendados**:
-```sql
-CREATE INDEX idx_fecha ON tm_uptime(Fecha);
-CREATE INDEX idx_planta_mini_equipo ON tm_uptime(Planta, Mini, Equipo);
-CREATE INDEX idx_codigo ON tm_uptime(Codigo);
+```
+tiempos_muertos/
+├── index.html              Página principal de la aplicación
+├── README.md              Documentación del proyecto
+├── QUICKSTART.md          Guía de inicio rápido
+├── SECURITY_AUDIT.md      Análisis de seguridad y código muerto
+├── api/
+│   ├── ponderacion.php    Ranking de equipos por riesgo
+│   ├── riesgo.php         Códigos de falla por equipo
+│   ├── tendencia.php      Datos mensuales por código
+│   ├── uptime_vs_downtime.php  Comparación uptime vs downtime
+│   ├── estadisticas_downtime.php  Histograma de downtime
+│   └── estadisticas_uptime.php    Histograma de uptime
+├── assets/
+│   ├── css/
+│   │   └── styles.css    Estilos del dashboard
+│   └── js/
+│       └── app.js        Estado y lógica de Alpine.js
+├── includes/
+│   ├── config.php        Credenciales de BD (no versionado)
+│   ├── config.example.php  Plantilla de configuración
+│   ├── db.php            Fábrica de conexión PDO
+│   ├── helpers.php       Validación y respuestas JSON
+│   └── stats.php         Cálculos estadísticos
+└── prompt.md             Contexto para Copilot
 ```
 
----
+## Endpoints API
 
-## Guía de Uso para Desarrolladores
+### GET /api/ponderacion.php
+Calcula el ranking de equipos por riesgo combinado.
 
-### Ejecutar localmente
-1. Asegurar MySQL corriendo con BD y tabla `tm_uptime`
-2. Configurar credenciales en `includes/config.php`
-3. Abrir `http://localhost/tiempos_muertos` en navegador
+**Parámetros:**
+- `fechaIni`: Fecha inicio (YYYY-MM-DD)
+- `fechaFin`: Fecha fin (YYYY-MM-DD)
+- `pesoHoras`: Peso para horas de inactividad (0-1)
+- `pesoEventos`: Peso para cantidad de eventos (0-1)
 
-### Agregar un nuevo endpoint
-1. Crear archivo en `/api/nuevo_endpoint.php`
-2. Incluir `db.php` y `helpers.php`
-3. Validar parámetros con `requireParams()`
-4. Ejecutar query preparada con PDO
-5. Responder con `jsonResponse()` o `jsonError()`
+**Respuesta:**
+```json
+[
+  {
+    "Planta": "San Jose 1",
+    "Mini": "San Jose 1 Mini 1",
+    "Equipo": "Prensa/Linea 1",
+    "TotalHoras": 986.24,
+    "TotalEventos": 943,
+    "Ponderacion": 0.9757
+  }
+]
+```
 
-### Depuración
-- Abrir consola del navegador (F12) para ver errores en frontend
-- Revisar logs del servidor Apache en caso de error 500
-- Verificar credenciales BD si hay fallos de conexión
+### GET /api/riesgo.php
+Obtiene códigos de falla para un equipo específico.
 
----
+**Parámetros:**
+- `fechaIni`: Fecha inicio
+- `fechaFin`: Fecha fin
+- `planta`: Nombre de planta
+- `mini`: Sub-planta
+- `equipo`: Máquina específica
 
-## Notas Técnicas Importantes
+**Respuesta:**
+```json
+[
+  {
+    "Codigo": "D202",
+    "Descripcion": "Sensor desalineado",
+    "TotalHoras": 81.41,
+    "TotalEventos": 69
+  }
+]
+```
 
-1. **Validación de fechas**: Formato obligatorio YYYY-MM-DD
-2. **Prepared statements**: Todos los queries usan parametrizados `:param` contra SQL injection
-3. **Normalización**: Maneja casos de rango 0 (evita divisiones por cero)
-4. **Sturges**: Fórmula estándar para histogramas: `k = ceil(1 + 3.322 × log₁₀(n))`
+### GET /api/tendencia.php
+Tendencia mensual de un código de falla específico.
+
+**Parámetros:**
+- `planta`, `mini`, `equipo`: Ubicación del equipo
+- `codigo`: Código de falla
+- `descripcion`: Descripción de la falla
+- `fechaIni`, `fechaFin`: Rango de fechas
+
+**Respuesta:**
+```json
+[
+  {
+    "Mes": 1,
+    "NombreMes": "Jan",
+    "TotalHoras": 12.13
+  }
+]
+```
+
+### GET /api/uptime_vs_downtime.php
+Comparación de uptime vs downtime por mes.
+
+**Parámetros:**
+- `planta`, `mini`, `equipo`: Ubicación del equipo
+- `fechaIni`, `fechaFin`: Rango de fechas
+
+**Respuesta:**
+```json
+[
+  {
+    "Mes": 1,
+    "NombreMes": "Jan",
+    "Codigo": "D202",
+    "TotalHoras": 12.13
+  }
+]
+```
+
+### GET /api/estadisticas_downtime.php
+Histograma de distribución de downtime.
+
+**Parámetros:** planta, mini, equipo, codigo, descripcion, fechaIni, fechaFin
+
+**Respuesta:**
+```json
+{
+  "bins": [
+    {
+      "inicio": 0.0,
+      "fin": 2.5,
+      "frecuencia": 15,
+      "densidad": 0.0234,
+      "densidadAcumulada": 0.0234
+    }
+  ]
+}
+```
+
+### GET /api/estadisticas_uptime.php
+Histograma de distribución de uptime. Misma estructura que estadisticas_downtime.php.
+
+## Validación y Seguridad
+
+- Todos los parámetros se validan antes de usar
+- Fechas se validan con formato YYYY-MM-DD
+- Consultas SQL usan prepared statements con PDO
+- Respuestas JSON se escapan correctamente
+- Errores se reportan sin exponer detalles internos del servidor
+
+## Cambios Recientes
+
+### Fix: Tendencia y Uptime vs Downtime
+
+Los endpoints `tendencia.php` y `uptime_vs_downtime.php` estaban filtrando por año actual usando `YEAR(CURDATE())`, lo que causaba que no devolvieran datos cuando la base de datos contenía información de años anteriores.
+
+**Solución aplicada:**
+- Ambos endpoints ahora requieren parámetros `fechaIni` y `fechaFin`
+- Se usan en un filtro `BETWEEN` en lugar de comparar solo año
+- El frontend fue actualizado para pasar estos parámetros
+- Las gráficas ahora muestran datos correctamente
+
+## Notas de Desarrollo
+
+- La aplicación corre sin necesidad de build step o compilación
+- Alpine.js y Chart.js se cargan desde CDN
+- Los archivos estáticos se sirven directamente
+- La base de datos debe estar configurada en `includes/config.php`
+- Todos los endpoints manejan errores y devuelven mensajes JSON consistentes
 

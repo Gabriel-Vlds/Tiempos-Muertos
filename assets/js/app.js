@@ -112,6 +112,12 @@ function dashboard() {
             const ctx = this.getCanvasContext('chart-uptime');
             if (!ctx) return;
 
+            // Validar que datos sea un array válido
+            if (!Array.isArray(datos) || datos.length === 0) {
+                console.warn('No hay datos para uptime vs downtime');
+                return;
+            }
+
             const mesesMap = new Map();
             for (const fila of datos) {
                 if (!mesesMap.has(Number(fila.Mes))) {
@@ -338,11 +344,19 @@ function dashboard() {
                 equipo: this.seleccion.equipo,
                 codigo: this.seleccion.codigo,
                 descripcion: this.seleccion.descripcion,
+                fechaIni: this.filtros.fechaIni,
+                fechaFin: this.filtros.fechaFin,
             });
             try {
                 const res = await fetch(`api/tendencia.php?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const data = await res.json();
+                
+                if (data.error) {
+                    console.error('Error del servidor:', data.error);
+                    return;
+                }
+                
                 await this.dibujarTendencia(data);
             } catch (err) {
                 console.error('Error cargando tendencia:', err);
@@ -355,15 +369,24 @@ function dashboard() {
                 planta: this.seleccion.planta,
                 mini: this.seleccion.mini,
                 equipo: this.seleccion.equipo,
+                fechaIni: this.filtros.fechaIni,
+                fechaFin: this.filtros.fechaFin,
             });
 
             try {
                 const res = await fetch(`api/uptime_vs_downtime.php?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const data = await res.json();
+                
+                if (data.error) {
+                    console.error('Error del servidor:', data.error);
+                    return;
+                }
+                
                 await this.dibujarUptimeVsDowntime(data);
             } catch (err) {
                 console.error('Error cargando uptime vs downtime:', err);
+                alert('Error al cargar uptime vs downtime. Revisa la consola.');
             }
         },
 
