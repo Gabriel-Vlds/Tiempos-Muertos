@@ -67,12 +67,18 @@
     <section x-show="paso === 1" class="seccion-grafica">
         <h2>Top 20 equipos tiempos muertos</h2>
         <canvas id="chart-ponderacion" width="1200" height="600"></canvas>
+        <button id="descargar-ponderacion">
+            <i class="fa-solid fa-file-arrow-down"></i>
+        </button>
     </section>
 
     <!--Grafica riesgo-->
     <section x-show="paso === 2" class="seccion-grafica">
         <h2> Riesgo por codigo de falla</h2>
         <canvas id="chart-riesgo" width="1200" height="600"></canvas>
+        <button id="descargar-riesgo">
+            <i class="fa-solid fa-file-arrow-down"></i>
+        </button>
         <div x-show="seleccion.codigo" class="acciones-codigo">
             <p>Codigo seleccionado: <strong x-text="seleccion.codigo"></strong></p>
             <button @click="irPaso(3)">Ver Tendencias</button>
@@ -84,6 +90,9 @@
     <section x-show="paso === 3" class="seccion-grafica">
         <h2>Tendencia del codigo</h2>
         <canvas id="chart-tendencia" width="1200" height="600"></canvas>
+        <button id="descargar-tendencia">
+            <i class="fa-solid fa-file-arrow-down"></i>
+        </button>
         <h3>Uptime VS Downtime</h3>
         <canvas id="chart-uptime" width="1200" height="600"></canvas>
     </section>
@@ -93,6 +102,9 @@
         <h2>Estadisticas del codigo <span x-text="seleccion.codigo"></span></h2>
         <h3>Distribucion Downtime</h3>
         <canvas id="chart-hist-downtime" width="1200" height="600"></canvas>
+        <button id="descargar-estadisticas">
+            <i class="fa-solid fa-file-arrow-down"></i>
+        </button>
         <table class="tabla-intervalos" x-show="datosEstadisticas.downtime && datosEstadisticas.downtime.bins && datosEstadisticas.downtime.bins.length">
             <thead>
                 <tr>

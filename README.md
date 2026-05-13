@@ -2,8 +2,6 @@
 
 ## Descripción General
 
-Tiempos Muertos es una aplicación web para analizar tiempos de inactividad de equipos industriales. Permite identificar equipos problemáticos, ver los códigos de falla más frecuentes y analizar tendencias históricas con gráficos interactivos.
-
 La aplicación funciona como un panel de análisis con navegación progresiva: comenzando con un ranking de equipos, bajando a códigos de falla específicos, visualizando tendencias mensuales y terminando con distribuciones estadísticas de downtime y uptime.
 
 ## Cómo Funciona
@@ -196,6 +194,17 @@ Histograma de distribución de downtime.
 
 ### GET /api/estadisticas_uptime.php
 Histograma de distribución de uptime. Misma estructura que estadisticas_downtime.php.
+
+### GET /api/exportar_excel.php
+Exporta a un archivo CSV compatible con Excel una de las vistas del dashboard.
+
+**Parámetros:**
+- `vista`: `ponderacion`, `riesgo`, `tendencia`, `uptime_vs_downtime`, `estadisticas_downtime` o `estadisticas_uptime`
+- Los filtros son los mismos que usa el endpoint JSON correspondiente a esa vista
+
+**Notas:**
+- El endpoint consulta MySQL directamente, sin datos mock.
+- El archivo se descarga como `.csv` con separador `;` para que Excel lo abra correctamente.
 
 ## Validación y Seguridad
 

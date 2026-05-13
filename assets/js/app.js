@@ -233,6 +233,15 @@ function dashboard() {
                     },
                 },
             });
+            const botonDescarga = document.getElementById("descargar-ponderaacion");
+            if(botonDescarga) {
+                botonDescarga.addEventListener("click", () => {
+                    const link = document.createElement("a");
+                    link.href = this.charts.ponderacion.toBase64Image();
+                    link.download = "grafico_ponderacion.png";
+                    link.click();
+                });
+            }
         },
 
         async irPaso(nuevoPaso) {
