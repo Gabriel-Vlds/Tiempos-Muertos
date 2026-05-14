@@ -29,8 +29,27 @@ function dashboard() {
 
         async init() {
             await this.esperarRender();
+            this.actualizarPesoEventos();
             await new Promise(resolve => setTimeout(resolve, 250));
             this.cargarPonderacion();
+        },
+
+        normalizarPeso(valor) {
+            const numero = Number(valor);
+            if (!Number.isFinite(numero)) return 0;
+            if (numero < 0) return 0;
+            if (numero > 1) return 1;
+            return Number(numero.toFixed(2));
+        },
+
+        actualizarPesoEventos() {
+            this.filtros.pesoHoras = this.normalizarPeso(this.filtros.pesoHoras);
+            this.filtros.pesoEventos = Number((1 - this.filtros.pesoHoras).toFixed(2));
+        },
+
+        actualizarPesoHoras() {
+            this.filtros.pesoEventos = this.normalizarPeso(this.filtros.pesoEventos);
+            this.filtros.pesoHoras = Number((1 - this.filtros.pesoEventos).toFixed(2));
         },
 
         async esperarRender() {
@@ -233,7 +252,7 @@ function dashboard() {
                     },
                 },
             });
-            const botonDescarga = document.getElementById("descargar-ponderaacion");
+            const botonDescarga = document.getElementById("descargar-ponderacion");
             if(botonDescarga) {
                 botonDescarga.addEventListener("click", () => {
                     const link = document.createElement("a");

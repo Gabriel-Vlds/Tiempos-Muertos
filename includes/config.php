@@ -4,7 +4,7 @@ return [
     'port' => 3306,
     'dbname' => 'tm',
     'user' => 'root',
-    'password' => 'Korova312',
+    'password' => 'localhost',
     'charset' => 'utf8mb4',
 ];
 ?>

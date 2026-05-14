@@ -61,7 +61,7 @@ La aplicación funciona como un panel de análisis con navegación progresiva: c
 
 ```
 tiempos_muertos/
-├── index.html              Página principal de la aplicación
+├── index.php               Página principal de la aplicación
 ├── README.md              Documentación del proyecto
 ├── QUICKSTART.md          Guía de inicio rápido
 ├── SECURITY_AUDIT.md      Análisis de seguridad y código muerto

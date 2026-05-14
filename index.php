@@ -1,3 +1,10 @@
+<?php
+require_once 'includes/db.php';
+require_once 'includes/helpers.php';
+// Inicializar conexión PDO para usar en funciones helper
+$pdo = getDB();
+?>
+
 <!DOCTYPE html>
 <html lang="es">
     <head>
@@ -25,7 +32,7 @@
                 Fecha inicio:
                 <input id="fecha-inicio" name="fechaIni" type="date" x-model="filtros.fechaIni">
             </label>
-
+            
             <label>
                 Fecha fin:
                 <input id="fecha-fin" name="fechaFin" type="date" x-model="filtros.fechaFin">
@@ -36,16 +43,22 @@
             <div class="filtros-pesos">
                 <label>
                     Peso horas:
-                    <input id="peso-horas" name="pesoHoras" type="range" min="0" max="1" step="0.1" x-model="filtros.pesoHoras">
-                    <span x-text="filtros.pesoHoras"></span>
+                    <input id="peso-horas" name="pesoHoras" type="number" min="0" max="1" step="0.01" x-model.number="filtros.pesoHoras" @input="actualizarPesoEventos()">
                 </label>
+                <input type="range" id="rango_peso" min="0" max="1" step="0.01" x-model="filtros.pesoEventos" @input="actualizarPesoHoras()"></input>
                 <label>
                     Peso eventos:
-                    <input id="peso-eventos" name="pesoEventos" type="range" min="0" max="1" step="0.1" x-model="filtros.pesoEventos">
-                    <span x-text="filtros.pesoEventos"></span>
-                    <button #boton-aplicar @click="cargarPonderacion()">Aplicar</button>
+                    <input id="peso-eventos" name="pesoEventos" type="number" min="0" max="1" step="0.01" x-model.number="filtros.pesoEventos" @input="actualizarPesoHoras()">
+                    <button id="boton-aplicar" @click="cargarPonderacion()">Aplicar</button>
                 </label>
             </div>
+        </div>
+
+        <div>
+            <select name="equipo" @change="(e) => { const v = e.target.value.split('|'); seleccion.planta = v[0] || null; seleccion.mini = v[1] || null; seleccion.equipo = v[2] || null; }">
+                <option value="">-- Seleccionar equipo --</option>
+                <?php  echo obtenerOpcionesEquipos($pdo);?>
+            </select>
         </div>
     </section>
 

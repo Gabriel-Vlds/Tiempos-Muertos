@@ -153,7 +153,7 @@ Luego edita archivos y recarga el navegador.
 
 ## Archivos Importantes
 
-- `index.html`: Interfaz de usuario
+- `index.php`: Interfaz de usuario
 - `assets/js/app.js`: Lógica del frontend
 - `assets/css/styles.css`: Estilos
 - `api/*.php`: Endpoints del backend
