@@ -39,6 +39,8 @@ function dashboard() {
             planta: '',
             equipo: '',
             programado: '',
+            // `codigos` soporta selección múltiple. Mantengo `codigo`/`descripcion` por compatibilidad.
+            codigos: [],
             codigo: '',
             descripcion: '',
             pesoHoras: 0.5,
@@ -51,6 +53,7 @@ function dashboard() {
             descripcion: null,
         },
         // Datos de cada paso
+        opcionesCodigos: [],
         datosRiesgo: [],
         datosEstadisticas: {
             downtime: {bins: []},
@@ -63,6 +66,9 @@ function dashboard() {
         async init() {
             await this.esperarRender();
             this.actualizarPesoEventos();
+            // Cargar listas dependientes al iniciar
+            this.cargarOpcionesEquipos();
+            this.cargarOpcionesCodigos();
         },
 
         vistaDesdePaso(paso) {
@@ -84,6 +90,12 @@ function dashboard() {
         },
 
         obtenerCodigoSeleccionado() {
+            // Devuelve el primer código seleccionado (si hay multiselección) para compatibilidad con gráficas que usan un 'codigo actual'.
+            if (Array.isArray(this.filtros.codigos) && this.filtros.codigos.length > 0) {
+                const codigo = this.filtros.codigos[0];
+                return { codigo: codigo, descripcion: '' };
+            }
+
             if (this.filtros.codigo) {
                 const separador = this.filtros.codigo.indexOf('|');
                 return {
@@ -103,6 +115,8 @@ function dashboard() {
         },
 
         sincronizarCodigoSeleccionado(codigo, descripcion) {
+            // Mantener compatibilidad: actualiza `codigos` y `codigo`.
+            this.filtros.codigos = codigo ? [codigo] : [];
             const valor = codigo ? `${codigo}|${descripcion || ''}` : '';
             this.filtros.codigo = valor;
             this.filtros.descripcion = descripcion || '';
@@ -155,18 +169,25 @@ function dashboard() {
         },
 
         onCambioPlanta() {
+            this.filtros.codigos = [];
             this.filtros.codigo = '';
             this.filtros.descripcion = '';
             this.seleccion.codigo = null;
             this.seleccion.descripcion = null;
+            // Recargar equipos y códigos dependientes
+            this.cargarOpcionesEquipos();
+            this.cargarOpcionesCodigos();
             this.aplicarFiltros();
         },
 
         onCambioEquipo() {
+            this.filtros.codigos = [];
             this.filtros.codigo = '';
             this.filtros.descripcion = '';
             this.seleccion.codigo = null;
             this.seleccion.descripcion = null;
+            // Recargar códigos dependientes del equipo
+            this.cargarOpcionesCodigos();
             this.aplicarFiltros();
         },
 
@@ -174,12 +195,41 @@ function dashboard() {
             this.aplicarFiltros();
         },
 
+        agregarCodigoDesdeSelect(select) {
+            const valor = select ? String(select.value || '').trim() : '';
+            if (!valor) return;
+
+            const codigo = valor;
+            if (!Array.isArray(this.filtros.codigos)) {
+                this.filtros.codigos = [];
+            }
+
+            if (!this.filtros.codigos.includes(codigo)) {
+                this.filtros.codigos = [...this.filtros.codigos, codigo];
+            }
+
+            const descripcion = this.opcionesCodigos.find(item => item.Codigo === codigo)?.Descripcion || '';
+            this.filtros.codigo = codigo ? `${codigo}|${descripcion}` : '';
+            this.filtros.descripcion = descripcion;
+            this.seleccion.codigo = codigo || null;
+            this.seleccion.descripcion = descripcion || null;
+
+            if (select) {
+                select.value = '';
+            }
+
+            this.aplicarFiltros();
+        },
+
         onCambioCodigo(valor) {
+            // Mantenemos la función para compatibilidad con select antiguo; en la nueva UI usamos x-model sobre `filtros.codigos`.
             if (!valor) {
+                this.filtros.codigos = [];
                 this.sincronizarCodigoSeleccionado('', '');
             } else {
                 const [codigo, ...resto] = valor.split('|');
                 const descripcion = resto.join('|');
+                this.filtros.codigos = [codigo];
                 this.sincronizarCodigoSeleccionado(codigo, descripcion);
             }
             this.aplicarFiltros();
@@ -191,6 +241,7 @@ function dashboard() {
             this.filtros.planta = '';
             this.filtros.equipo = '';
             this.filtros.programado = '';
+            this.filtros.codigos = [];
             this.sincronizarCodigoSeleccionado('', '');
             this.filtros.pesoHoras = 0.5;
             this.filtros.pesoEventos = 0.5;
@@ -292,6 +343,69 @@ function dashboard() {
             };
 
             return mapa[color] || 'rgba(100, 116, 139, 0.82)';
+        },
+
+        async cargarOpcionesEquipos() {
+            try {
+                const params = new URLSearchParams();
+                if (this.filtros.planta) params.set('planta', this.filtros.planta);
+                if (this.filtros.fechaIni) params.set('fechaIni', this.filtros.fechaIni);
+                if (this.filtros.fechaFin) params.set('fechaFin', this.filtros.fechaFin);
+                if (this.filtros.programado) params.set('programado', this.filtros.programado);
+
+                const res = await fetch(`api/opciones_equipos.php?${params}`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const lista = await res.json();
+                const select = document.getElementById('select-equipo');
+                if (!select) return;
+                select.innerHTML = '<option value="">Todos</option>' + lista.map(e => `<option value="${e}">${e}</option>`).join('');
+            } catch (err) {
+                console.error('Error cargando equipos:', err);
+            }
+        },
+
+        async cargarOpcionesCodigos(q = '') {
+            try {
+                const params = new URLSearchParams();
+                if (this.filtros.planta) params.set('planta', this.filtros.planta);
+                if (this.filtros.equipo) params.set('equipo', this.filtros.equipo);
+                if (this.filtros.programado) params.set('programado', this.filtros.programado);
+                if (this.filtros.fechaIni) params.set('fechaIni', this.filtros.fechaIni);
+                if (this.filtros.fechaFin) params.set('fechaFin', this.filtros.fechaFin);
+                if (q) params.set('q', q);
+
+                const res = await fetch(`api/opciones_codigos.php?${params}`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const lista = await res.json();
+                this.opcionesCodigos = Array.isArray(lista) ? lista : [];
+            } catch (err) {
+                console.error('Error cargando códigos:', err);
+            }
+        },
+
+        etiquetaCodigo(codigo) {
+            const opcion = this.opcionesCodigos.find(item => item.Codigo === codigo);
+            if (!opcion) return codigo;
+            return opcion.Descripcion ? `${opcion.Codigo} - ${opcion.Descripcion}` : opcion.Codigo;
+        },
+
+        onCambioCodigos() {
+            this.filtros.codigos = Array.isArray(this.filtros.codigos) ? [...new Set(this.filtros.codigos)] : [];
+
+            const codigoPrincipal = this.filtros.codigos.length > 0 ? this.filtros.codigos[0] : '';
+            const descripcionPrincipal = codigoPrincipal ? (this.opcionesCodigos.find(item => item.Codigo === codigoPrincipal)?.Descripcion || '') : '';
+
+            this.filtros.codigo = codigoPrincipal ? `${codigoPrincipal}|${descripcionPrincipal}` : '';
+            this.filtros.descripcion = descripcionPrincipal;
+            this.seleccion.codigo = codigoPrincipal || null;
+            this.seleccion.descripcion = descripcionPrincipal || null;
+
+            this.aplicarFiltros();
+        },
+
+        quitarCodigoSeleccionado(codigo) {
+            this.filtros.codigos = (Array.isArray(this.filtros.codigos) ? this.filtros.codigos : []).filter(item => item !== codigo);
+            this.onCambioCodigos();
         },
 
         async dibujarUptimeVsDowntime(datos) {
@@ -467,16 +581,33 @@ function dashboard() {
             if (this.filtros.planta) params.set('planta', this.filtros.planta);
             if (this.filtros.equipo) params.set('equipo', this.filtros.equipo);
             if (this.filtros.programado) params.set('programado', this.filtros.programado);
-            const codigoActual = this.obtenerCodigoSeleccionado();
-            if (codigoActual.codigo) {
-                params.set('codigo', codigoActual.codigo);
-                params.set('descripcion', codigoActual.descripcion || '');
+            // Soportar múltiples códigos (CSV) desde filtros.codigos
+            if (Array.isArray(this.filtros.codigos) && this.filtros.codigos.length > 0) {
+                params.set('codigo', this.filtros.codigos.join(','));
+            } else {
+                const codigoActual = this.obtenerCodigoSeleccionado();
+                if (codigoActual.codigo) {
+                    params.set('codigo', codigoActual.codigo);
+                    params.set('descripcion', codigoActual.descripcion || '');
+                }
             }
             try {
                 const res = await fetch(`api/riesgo.php?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const data = await res.json();
                 this.datosRiesgo = data;
+
+                if (!Array.isArray(this.filtros.codigos) || this.filtros.codigos.length === 0) {
+                    const codigosDelDrillDown = [...new Set((Array.isArray(data) ? data : []).map(fila => fila.Codigo).filter(Boolean))];
+                    this.filtros.codigos = codigosDelDrillDown;
+                    const primero = codigosDelDrillDown[0] || '';
+                    const descripcion = primero ? (this.opcionesCodigos.find(item => item.Codigo === primero)?.Descripcion || '') : '';
+                    this.filtros.codigo = primero ? `${primero}|${descripcion}` : '';
+                    this.filtros.descripcion = descripcion;
+                    this.seleccion.codigo = primero || null;
+                    this.seleccion.descripcion = descripcion || null;
+                }
+
                 await this.dibujarRiesgo(data);
             } catch (err) {
                 console.error('Error cargando riesgo:', err);
@@ -625,9 +756,13 @@ function dashboard() {
             const params = new URLSearchParams({
                 fechaIni: this.filtros.fechaIni,
                 fechaFin: this.filtros.fechaFin,
-                codigo: codigoActual.codigo,
-                descripcion: codigoActual.descripcion,
             });
+            if (Array.isArray(this.filtros.codigos) && this.filtros.codigos.length > 0) {
+                params.set('codigo', this.filtros.codigos.join(','));
+            } else {
+                params.set('codigo', codigoActual.codigo);
+                params.set('descripcion', codigoActual.descripcion);
+            }
             if (this.filtros.planta) params.set('planta', this.filtros.planta);
             if (this.filtros.equipo) params.set('equipo', this.filtros.equipo);
             if (this.filtros.programado) params.set('programado', this.filtros.programado);
@@ -658,9 +793,13 @@ function dashboard() {
             const params = new URLSearchParams({
                 fechaIni: this.filtros.fechaIni,
                 fechaFin: this.filtros.fechaFin,
-                codigo: codigoActual.codigo,
-                descripcion: codigoActual.descripcion,
             });
+            if (Array.isArray(this.filtros.codigos) && this.filtros.codigos.length > 0) {
+                params.set('codigo', this.filtros.codigos.join(','));
+            } else {
+                params.set('codigo', codigoActual.codigo);
+                params.set('descripcion', codigoActual.descripcion);
+            }
             if (this.filtros.planta) params.set('planta', this.filtros.planta);
             if (this.filtros.equipo) params.set('equipo', this.filtros.equipo);
             if (this.filtros.programado) params.set('programado', this.filtros.programado);
@@ -736,9 +875,13 @@ function dashboard() {
             const paramsDt = new URLSearchParams({
                 fechaIni: this.filtros.fechaIni,
                 fechaFin: this.filtros.fechaFin,
-                codigo: codigoActual.codigo,
-                descripcion: codigoActual.descripcion,
             });
+            if (Array.isArray(this.filtros.codigos) && this.filtros.codigos.length > 0) {
+                paramsDt.set('codigo', this.filtros.codigos.join(','));
+            } else {
+                paramsDt.set('codigo', codigoActual.codigo);
+                paramsDt.set('descripcion', codigoActual.descripcion);
+            }
             if (this.filtros.planta) paramsDt.set('planta', this.filtros.planta);
             if (this.filtros.equipo) paramsDt.set('equipo', this.filtros.equipo);
             if (this.filtros.programado) paramsDt.set('programado', this.filtros.programado);

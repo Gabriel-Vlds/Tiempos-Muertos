@@ -200,8 +200,8 @@ $pdo = getDB();
 
                     <label>
                         Equipo
-                        <select x-model="filtros.equipo" @change="onCambioEquipo()">
-                            <?php echo obtenerOpcionesEquipos($pdo); ?>
+                        <select id="select-equipo" x-model="filtros.equipo" @change="onCambioEquipo(); cargarOpcionesCodigos()">
+                            <option value="">Todos</option>
                         </select>
                     </label>
 
@@ -214,26 +214,38 @@ $pdo = getDB();
 
                     <label>
                         Codigo de error
-                        <select x-model="filtros.codigo" @change="onCambioCodigo($event.target.value)">
-                            <?php echo obtenerOpcionesCodigos($pdo); ?>
+                        <select id="select-codigo" @change="agregarCodigoDesdeSelect($event.target)">
+                            <option value="">Selecciona un código</option>
+                            <template x-for="codigo in opcionesCodigos" :key="codigo.Codigo">
+                                <option :value="codigo.Codigo" x-text="codigo.Descripcion ? `${codigo.Codigo} - ${codigo.Descripcion}` : codigo.Codigo"></option>
+                            </template>
                         </select>
                     </label>
+
+                    <div class="chips-codigos" x-show="filtros.codigos && filtros.codigos.length">
+                        <template x-for="codigo in filtros.codigos" :key="codigo">
+                            <span class="chip-codigo">
+                                <span x-text="etiquetaCodigo(codigo)"></span>
+                                <button type="button" class="chip-codigo__quitar" @click="quitarCodigoSeleccionado(codigo)" aria-label="Quitar código">×</button>
+                            </span>
+                        </template>
+                    </div>
                 </div>
 
                 <div class="filtros-bloque filtros-bloque--ponderacion">
-                    <label>
-                        Peso horas
-                        <input id="peso-horas" name="pesoHoras" type="number" min="0" max="1" step="0.01" x-model.number="filtros.pesoHoras" @input="actualizarPesoEventos()">
-                    </label>
+                    <div class="ponderacion-controles">
+                        <label class="ponderacion-campo">
+                            Peso horas
+                            <input id="peso-horas" name="pesoHoras" type="number" min="0" max="1" step="0.01" x-model.number="filtros.pesoHoras" @input="actualizarPesoEventos()">
+                        </label>
 
-                    <label>
-                        Peso eventos
-                        <input id="peso-eventos" name="pesoEventos" type="number" min="0" max="1" step="0.01" x-model.number="filtros.pesoEventos" @input="actualizarPesoHoras()">
-                    </label>
+                        <label class="ponderacion-campo">
+                            Peso eventos
+                            <input id="peso-eventos" name="pesoEventos" type="number" min="0" max="1" step="0.01" x-model.number="filtros.pesoEventos" @input="actualizarPesoHoras()">
+                        </label>
 
-                    <input type="range" id="rango_peso" min="0" max="1" step="0.01" x-model="filtros.pesoEventos" @input="actualizarPesoHoras()">
-
-                    
+                        <input class="ponderacion-slider" type="range" id="rango_peso" min="0" max="1" step="0.01" x-model="filtros.pesoEventos" @input="actualizarPesoHoras()">
+                    </div>
                 </div>
 
                 <div class="panel-filtros__acciones">

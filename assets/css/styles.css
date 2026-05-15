@@ -541,6 +541,15 @@ body {
     margin-top: 1rem;
 }
 
+.filtros-bloque:not(.filtros-bloque--ponderacion) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+}
+
+.filtros-bloque:not(.filtros-bloque--ponderacion) .chips-codigos {
+    grid-column: 1 / -1;
+}
+
 .panel-filtros label {
     display: grid;
     gap: 0.35rem;
@@ -558,6 +567,61 @@ body {
     padding: 0.75rem 0.85rem;
 }
 
+.filtros-bloque:not(.filtros-bloque--ponderacion) input,
+.filtros-bloque:not(.filtros-bloque--ponderacion) select {
+    padding: 0.58rem 0.7rem;
+}
+
+.panel-filtros select[multiple] {
+    min-height: 11rem;
+    padding: 0.6rem 0.75rem;
+}
+
+.chips-codigos {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: 0.5rem;
+}
+
+.chip-codigo {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.28rem 0.5rem;
+    font-size: 0.78rem;
+    border-radius: 999px;
+    background: #e5eef9;
+    border: 1px solid #b6c9e6;
+    color: #1e293b;
+    font-weight: 600;
+    line-height: 1;
+}
+
+.filtros-bloque:not(.filtros-bloque--ponderacion) label:nth-child(3) select {
+    width: calc(100% - 1rem);
+}
+
+.chip-codigo__quitar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1rem;
+    height: 1rem;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.14);
+    color: #0f172a;
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+
+.chip-codigo__quitar:hover {
+    background: rgba(15, 23, 42, 0.22);
+}
+
 .panel-filtros input[type="range"] {
     padding: 0;
     background: transparent;
@@ -567,6 +631,38 @@ body {
     margin-top: 1.15rem;
     padding-top: 1.1rem;
     border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.ponderacion-controles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+    align-items: end;
+}
+
+.ponderacion-campo {
+    margin: 0;
+}
+
+.ponderacion-controles .ponderacion-campo:nth-child(2) {
+    text-align: right;
+}
+
+.ponderacion-campo input {
+    width: 50%;
+    min-width: 4.2rem;
+    padding: 0.2rem 0.3rem;
+    border-radius: 0.45rem;
+    font-size: 0.72rem;
+}
+
+.ponderacion-controles .ponderacion-campo:nth-child(2) input {
+    margin-left: auto;
+}
+
+.ponderacion-slider {
+    grid-column: 1 / -1;
+    margin-top: 0.1rem;
 }
 
 .panel-filtros__acciones {
@@ -673,6 +769,14 @@ body {
 
     .menu-graficas__grid {
         grid-template-columns: 1fr;
+    }
+
+    .filtros-bloque:not(.filtros-bloque--ponderacion) {
+        grid-template-columns: 1fr;
+    }
+
+    .filtros-bloque:not(.filtros-bloque--ponderacion) label:nth-child(3) select {
+        width: 100%;
     }
 
     .seccion-grafica__encabezado,

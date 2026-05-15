@@ -37,8 +37,21 @@ try {
     }
 
     if ($codigo !== '') {
-        $condiciones[] = 'Codigo = :codigo';
-        $valores[':codigo'] = $codigo;
+        if (strpos($codigo, ',') !== false) {
+            $items = array_filter(array_map('trim', explode(',', $codigo)));
+            $placeholders = [];
+            foreach ($items as $i => $it) {
+                $ph = ':codigo_' . $i;
+                $placeholders[] = $ph;
+                $valores[$ph] = $it;
+            }
+            if (count($placeholders) > 0) {
+                $condiciones[] = 'Codigo IN (' . implode(',', $placeholders) . ')';
+            }
+        } else {
+            $condiciones[] = 'Codigo = :codigo';
+            $valores[':codigo'] = $codigo;
+        }
     }
 
     $sql = "
