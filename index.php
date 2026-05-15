@@ -21,147 +21,227 @@ $pdo = getDB();
 
     <body>
         <div class="dashboard" x-data="dashboard()" x-init="init()">
-        <header>
-            <h1>Analisis tiempos muertos</h1>
-        </header>
+            <main class="dashboard-main">
+                <header class="dashboard-header">
+                    <div>   
+                        <h1>Analisis tiempos muertos</h1>
+                        <p class="dashboard-subtitle">Selecciona una gráfica, luego ajusta los filtros del panel derecho para regenerarla desde cualquier nivel del drill down.</p>
+                    </div>
+                    <button class="boton-secundario" x-show="vistaActiva" @click="vistaActiva = null; paso = 0; mensajeVista = '';">Volver al menú</button>
+                </header>
 
-        <!--Filtros globales-->
-    <section class="filtros">
-        <div class="filtros-fechas">
-            <label>
-                Fecha inicio:
-                <input id="fecha-inicio" name="fechaIni" type="date" x-model="filtros.fechaIni">
-            </label>
+                <section class="menu-graficas" x-show="!vistaActiva">
+                    <div class="menu-graficas__intro">
+                        <h2>Elige el tipo de gráfica</h2>
+                        <p>Cada opción incluye una referencia visual para anticipar el resultado antes de aplicar los filtros.</p>
+                    </div>
+
+                    <div class="menu-graficas__grid">
+                        <template x-for="vista in vistasDisponibles" :key="vista.id">
+                            <button class="grafica-card" @click="seleccionarVista(vista.id)">
+                                <div class="grafica-card__preview" :class="'grafica-card__preview--' + vista.id">
+                                    <template x-if="vista.id === 'ponderacion'">
+                                        <div class="preview-bars">
+                                            <span class="preview-bar preview-bar--xl"></span>
+                                            <span class="preview-bar preview-bar--lg"></span>
+                                            <span class="preview-bar preview-bar--md"></span>
+                                        </div>
+                                    </template>
+                                    <template x-if="vista.id === 'riesgo'">
+                                        <div class="preview-scatter">
+                                            <span></span><span></span><span></span><span></span><span></span>
+                                            <span></span><span></span><span></span><span></span><span></span>
+                                        </div>
+                                    </template>
+                                    <template x-if="vista.id === 'tendencia'">
+                                        <div class="preview-line">
+                                            <span class="preview-line__trace"></span>
+                                            <span class="preview-line__point preview-line__point--1"></span>
+                                            <span class="preview-line__point preview-line__point--2"></span>
+                                            <span class="preview-line__point preview-line__point--3"></span>
+                                        </div>
+                                    </template>
+                                    <template x-if="vista.id === 'estadisticas'">
+                                        <div class="preview-histogram">
+                                            <span></span><span></span><span></span><span></span><span></span>
+                                        </div>
+                                    </template>
+                                </div>
+                                <div class="grafica-card__body">
+                                    <h3 x-text="vista.titulo"></h3>
+                                    <p x-text="vista.descripcion"></p>
+                                    <small x-text="vista.nota"></small>
+                                </div>
+                            </button>
+                        </template>
+                    </div>
+                </section>
+
+                <nav class="breadcrumb" x-show="vistaActiva">
+                    <button @click="seleccionarVista('ponderacion')">Ponderación</button>
+                    <button @click="seleccionarVista('riesgo')">Riesgo</button>
+                    <button @click="seleccionarVista('tendencia')">Tendencia</button>
+                    <button @click="seleccionarVista('estadisticas')">Estadísticas</button>
+                </nav>
+
+                <section class="mensaje-vista" x-show="mensajeVista">
+                    <p x-text="mensajeVista"></p>
+                </section>
+
+                <section x-show="vistaActiva === 'ponderacion' && !mensajeVista" class="seccion-grafica">
+                    <div class="seccion-grafica__encabezado">
+                        <h2>Top equipos tiempos muertos</h2>
+                        <button id="descargar-ponderacion">Descargar</button>
+                    </div>
+                    <canvas id="chart-ponderacion" width="1200" height="600"></canvas>
+                </section>
+
+                <section x-show="vistaActiva === 'riesgo' && !mensajeVista" class="seccion-grafica">
+                    <div class="seccion-grafica__encabezado">
+                        <h2>Riesgo por codigo de falla</h2>
+                        <button id="descargar-riesgo">Descargar</button>
+                    </div>
+                    <canvas id="chart-riesgo" width="1200" height="600"></canvas>
+                    <div x-show="filtros.codigo" class="acciones-codigo">
+                        <p>Codigo seleccionado: <strong x-text="obtenerCodigoSeleccionado().codigo"></strong></p>
+                        <button @click="irPaso(3)">Ver Tendencias</button>
+                        <button @click="irPaso(4)">Ver estadisticas</button>
+                    </div>
+                </section>
+
+                <section x-show="vistaActiva === 'tendencia' && !mensajeVista" class="seccion-grafica">
+                    <div class="seccion-grafica__encabezado">
+                        <h2>Tendencia del codigo <span x-text="obtenerCodigoSeleccionado().codigo"></span></h2>
+                        <button id="descargar-tendencia">Descargar</button>
+                    </div>
+                    <canvas id="chart-tendencia" width="1200" height="600"></canvas>
+                    <h3>Uptime VS Downtime</h3>
+                    <canvas id="chart-uptime" width="1200" height="600"></canvas>
+                </section>
+
+                <section x-show="vistaActiva === 'estadisticas' && !mensajeVista" class="seccion-grafica">
+                    <div class="seccion-grafica__encabezado">
+                        <h2>Estadisticas del codigo <span x-text="obtenerCodigoSeleccionado().codigo"></span></h2>
+                        <button id="descargar-estadisticas">Descargar</button>
+                    </div>
+                    <h3>Distribucion Downtime</h3>
+                    <canvas id="chart-hist-downtime" width="1200" height="600"></canvas>
+                    <table class="tabla-intervalos" x-show="datosEstadisticas.downtime && datosEstadisticas.downtime.bins && datosEstadisticas.downtime.bins.length">
+                        <thead>
+                            <tr>
+                                <th>Intervalo</th>
+                                <th>Frecuencia</th>
+                                <th>Densidad</th>
+                                <th>Densidad acumulada</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <template x-for="bin in datosEstadisticas.downtime.bins" :key="bin.inicio + '-' + bin.fin">
+                                <tr>
+                                    <td><span x-text="bin.inicio.toFixed(2) + ' - ' + bin.fin.toFixed(2)"></span></td>
+                                    <td><span x-text="bin.frecuencia"></span></td>
+                                    <td><span x-text="bin.densidad.toFixed(4)"></span></td>
+                                    <td><span x-text="bin.densidadAcumulada.toFixed(4)"></span></td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                    <h3>Distribucion de Uptime</h3>
+                    <canvas id="chart-hist-uptime" width="1200" height="600"></canvas>
+                    <table class="tabla-intervalos" x-show="datosEstadisticas.uptime && datosEstadisticas.uptime.bins && datosEstadisticas.uptime.bins.length">
+                        <thead>
+                            <tr>
+                                <th>Intervalo</th>
+                                <th>Frecuencia</th>
+                                <th>Densidad</th>
+                                <th>Densidad acumulada</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <template x-for="bin in datosEstadisticas.uptime.bins" :key="bin.inicio + '-' + bin.fin">
+                                <tr>
+                                    <td><span x-text="bin.inicio.toFixed(2) + ' - ' + bin.fin.toFixed(2)"></span></td>
+                                    <td><span x-text="bin.frecuencia"></span></td>
+                                    <td><span x-text="bin.densidad.toFixed(4)"></span></td>
+                                    <td><span x-text="bin.densidadAcumulada.toFixed(4)"></span></td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </section>
+            </main>
             
-            <label>
-                Fecha fin:
-                <input id="fecha-fin" name="fechaFin" type="date" x-model="filtros.fechaFin">
-            </label>
+                <!--Panel de filtros-->
+            <aside class="panel-filtros">
+                <div class="panel-filtros__encabezado">
+                    <h2>Filtros</h2>
+                    <p id="filtros-descripcion">Usa estos controles para regenerar cualquier gráfica sin perder el contexto del drill down.</p>
+                </div>
+
+                <div class="filtros-fechas filtros-bloque">
+                    <label>
+                        Fecha inicio
+                        <input id="fecha-inicio" name="fechaIni" type="date" x-model="filtros.fechaIni" @change="aplicarFiltros()">
+                    </label>
+
+                    <label>
+                        Fecha fin
+                        <input id="fecha-fin" name="fechaFin" type="date" x-model="filtros.fechaFin" @change="aplicarFiltros()">
+                    </label>
+                </div>
+
+                <div class="filtros-bloque">
+                    <label>
+                        Planta
+                        <select x-model="filtros.planta" @change="onCambioPlanta()">
+                            <?php echo obtenerOpcionesPlantas($pdo); ?>
+                        </select>
+                    </label>
+
+                    <label>
+                        Equipo
+                        <select x-model="filtros.equipo" @change="onCambioEquipo()">
+                            <?php echo obtenerOpcionesEquipos($pdo); ?>
+                        </select>
+                    </label>
+
+                    <label>
+                        Programado
+                        <select x-model="filtros.programado" @change="onCambioProgramado()">
+                            <?php echo obtenerOpcionesProgramado(); ?>
+                        </select>
+                    </label>
+
+                    <label>
+                        Codigo de error
+                        <select x-model="filtros.codigo" @change="onCambioCodigo($event.target.value)">
+                            <?php echo obtenerOpcionesCodigos($pdo); ?>
+                        </select>
+                    </label>
+                </div>
+
+                <div class="filtros-bloque filtros-bloque--ponderacion">
+                    <label>
+                        Peso horas
+                        <input id="peso-horas" name="pesoHoras" type="number" min="0" max="1" step="0.01" x-model.number="filtros.pesoHoras" @input="actualizarPesoEventos()">
+                    </label>
+
+                    <label>
+                        Peso eventos
+                        <input id="peso-eventos" name="pesoEventos" type="number" min="0" max="1" step="0.01" x-model.number="filtros.pesoEventos" @input="actualizarPesoHoras()">
+                    </label>
+
+                    <input type="range" id="rango_peso" min="0" max="1" step="0.01" x-model="filtros.pesoEventos" @input="actualizarPesoHoras()">
+
+                    
+                </div>
+
+                <div class="panel-filtros__acciones">
+                    <button id="boton-limpiar" @click="limpiarFiltros()">Limpiar filtros</button>
+                    <button class="boton-secundario" @click="vistaActiva = null; paso = 0; mensajeVista = '';">Cambiar gráfica</button>
+                </div>
+            </aside>
         </div>
-
-        <div class="filtros-controles">
-            <div class="filtros-pesos">
-                <label>
-                    Peso horas:
-                    <input id="peso-horas" name="pesoHoras" type="number" min="0" max="1" step="0.01" x-model.number="filtros.pesoHoras" @input="actualizarPesoEventos()">
-                </label>
-                <input type="range" id="rango_peso" min="0" max="1" step="0.01" x-model="filtros.pesoEventos" @input="actualizarPesoHoras()"></input>
-                <label>
-                    Peso eventos:
-                    <input id="peso-eventos" name="pesoEventos" type="number" min="0" max="1" step="0.01" x-model.number="filtros.pesoEventos" @input="actualizarPesoHoras()">
-                    <button id="boton-aplicar" @click="cargarPonderacion()">Aplicar</button>
-                </label>
-            </div>
-        </div>
-
-        <div>
-            <select name="equipo" @change="(e) => { const v = e.target.value.split('|'); seleccion.planta = v[0] || null; seleccion.mini = v[1] || null; seleccion.equipo = v[2] || null; }">
-                <option value="">-- Seleccionar equipo --</option>
-                <?php  echo obtenerOpcionesEquipos($pdo);?>
-            </select>
-        </div>
-    </section>
-
-    <!--Breadcrumb del drill down-->
-    <nav class="breadcrumb" x-show="paso > 1">
-        <button @click="volverA(1)">Ponderacion</button>
-        <span x-show="paso >= 2"> </span>
-        <button x-show="paso >= 2" @click="volverA(2)">
-            Riesgo <span x-text="seleccion.equipo"></span>
-       </button>
-            <span x-show="paso >= 3">  </span>
-            <button x-show="paso >= 3" @click="volverA(3)">
-                <span x-text="paso === 3 ? 'Tendencia' : 'Estadísticas'"></span>
-                <span x-text="seleccion.codigo"></span>
-            </button>
-        </nav>
-
-    <!--Ponderacion-->
-    <section x-show="paso === 1" class="seccion-grafica">
-        <h2>Top 20 equipos tiempos muertos</h2>
-        <canvas id="chart-ponderacion" width="1200" height="600"></canvas>
-        <button id="descargar-ponderacion">
-            <i class="fa-solid fa-file-arrow-down"></i>
-        </button>
-    </section>
-
-    <!--Grafica riesgo-->
-    <section x-show="paso === 2" class="seccion-grafica">
-        <h2> Riesgo por codigo de falla</h2>
-        <canvas id="chart-riesgo" width="1200" height="600"></canvas>
-        <button id="descargar-riesgo">
-            <i class="fa-solid fa-file-arrow-down"></i>
-        </button>
-        <div x-show="seleccion.codigo" class="acciones-codigo">
-            <p>Codigo seleccionado: <strong x-text="seleccion.codigo"></strong></p>
-            <button @click="irPaso(3)">Ver Tendencias</button>
-            <button @click="irPaso(4)">Ver estadisticas</button>
-        </div>
-    </section>
-
-    <!--Tendencia-->
-    <section x-show="paso === 3" class="seccion-grafica">
-        <h2>Tendencia del codigo</h2>
-        <canvas id="chart-tendencia" width="1200" height="600"></canvas>
-        <button id="descargar-tendencia">
-            <i class="fa-solid fa-file-arrow-down"></i>
-        </button>
-        <h3>Uptime VS Downtime</h3>
-        <canvas id="chart-uptime" width="1200" height="600"></canvas>
-    </section>
-
-    <!--Estadisticas-->
-    <section x-show="paso === 4" class="seccion-grafica">
-        <h2>Estadisticas del codigo <span x-text="seleccion.codigo"></span></h2>
-        <h3>Distribucion Downtime</h3>
-        <canvas id="chart-hist-downtime" width="1200" height="600"></canvas>
-        <button id="descargar-estadisticas">
-            <i class="fa-solid fa-file-arrow-down"></i>
-        </button>
-        <table class="tabla-intervalos" x-show="datosEstadisticas.downtime && datosEstadisticas.downtime.bins && datosEstadisticas.downtime.bins.length">
-            <thead>
-                <tr>
-                    <th>Intervalo</th>
-                    <th>Frecuencia</th>
-                    <th>Densidad</th>
-                    <th>Densidad acumulada</th>
-                </tr>
-            </thead>
-            <tbody>
-                <template x-for="bin in datosEstadisticas.downtime.bins" :key="bin.inicio + '-' + bin.fin">
-                    <tr>
-                        <td><span x-text="bin.inicio.toFixed(2) + ' - ' + bin.fin.toFixed(2)"></span></td>
-                        <td><span x-text="bin.frecuencia"></span></td>
-                        <td><span x-text="bin.densidad.toFixed(4)"></span></td>
-                        <td><span x-text="bin.densidadAcumulada.toFixed(4)"></span></td>
-                    </tr>
-                </template>
-            </tbody>
-        </table>
-        <h3>Distribucion de Uptime</h3>
-        <canvas id="chart-hist-uptime" width="1200" height="600"></canvas>
-        <table class="tabla-intervalos" x-show="datosEstadisticas.uptime && datosEstadisticas.uptime.bins && datosEstadisticas.uptime.bins.length">
-            <thead>
-                <tr>
-                    <th>Intervalo</th>
-                    <th>Frecuencia</th>
-                    <th>Densidad</th>
-                    <th>Densidad acumulada</th>
-                </tr>
-            </thead>
-            <tbody>
-                <template x-for="bin in datosEstadisticas.uptime.bins" :key="bin.inicio + '-' + bin.fin">
-                    <tr>
-                        <td><span x-text="bin.inicio.toFixed(2) + ' - ' + bin.fin.toFixed(2)"></span></td>
-                        <td><span x-text="bin.frecuencia"></span></td>
-                        <td><span x-text="bin.densidad.toFixed(4)"></span></td>
-                        <td><span x-text="bin.densidadAcumulada.toFixed(4)"></span></td>
-                    </tr>
-                </template>
-            </tbody>
-        </table>
-    </section>
-    </div>
 
     </body>
 

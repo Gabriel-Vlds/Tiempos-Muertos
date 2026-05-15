@@ -1,18 +1,51 @@
 function dashboard() {
     return {
-        // Estado drill down
-        paso: 1,
+        // Estado de navegación
+        paso: 0,
+        vistaActiva: null,
+        mensajeVista: '',
+
+        vistasDisponibles: [
+            {
+                id: 'ponderacion',
+                titulo: 'Ponderación',
+                descripcion: 'Ranking inicial de equipos por horas y eventos.',
+                nota: 'Ideal para arrancar el análisis sin elegir un código.',
+            },
+            {
+                id: 'riesgo',
+                titulo: 'Riesgo',
+                descripcion: 'Dispersión de códigos de falla sobre horas y eventos.',
+                nota: 'Sirve para explorar qué códigos dominan el downtime.',
+            },
+            {
+                id: 'tendencia',
+                titulo: 'Tendencia',
+                descripcion: 'Evolución mensual del código seleccionado.',
+                nota: 'Requiere seleccionar un código de error.',
+            },
+            {
+                id: 'estadisticas',
+                titulo: 'Estadísticas',
+                descripcion: 'Histogramas de uptime y downtime del código.',
+                nota: 'Requiere seleccionar un código de error.',
+            },
+        ],
         
         // Filtros globales
         filtros: {
             fechaIni: '2025-01-01',
             fechaFin: '2025-06-30',
+            planta: '',
+            equipo: '',
+            programado: '',
+            codigo: '',
+            descripcion: '',
             pesoHoras: 0.5,
             pesoEventos: 0.5,
         },
         seleccion: {
             planta: null,
-            mini: null,
             equipo: null,
             codigo: null,
             descripcion: null,
@@ -30,8 +63,142 @@ function dashboard() {
         async init() {
             await this.esperarRender();
             this.actualizarPesoEventos();
-            await new Promise(resolve => setTimeout(resolve, 250));
-            this.cargarPonderacion();
+        },
+
+        vistaDesdePaso(paso) {
+            return ({
+                1: 'ponderacion',
+                2: 'riesgo',
+                3: 'tendencia',
+                4: 'estadisticas',
+            })[paso] || null;
+        },
+
+        pasoDesdeVista(vista) {
+            return ({
+                ponderacion: 1,
+                riesgo: 2,
+                tendencia: 3,
+                estadisticas: 4,
+            })[vista] || 0;
+        },
+
+        obtenerCodigoSeleccionado() {
+            if (this.filtros.codigo) {
+                const separador = this.filtros.codigo.indexOf('|');
+                return {
+                    codigo: separador >= 0 ? this.filtros.codigo.slice(0, separador) : this.filtros.codigo,
+                    descripcion: separador >= 0 ? this.filtros.codigo.slice(separador + 1) : this.filtros.descripcion,
+                };
+            }
+
+            if (this.seleccion.codigo) {
+                return {
+                    codigo: this.seleccion.codigo,
+                    descripcion: this.seleccion.descripcion || '',
+                };
+            }
+
+            return { codigo: '', descripcion: '' };
+        },
+
+        sincronizarCodigoSeleccionado(codigo, descripcion) {
+            const valor = codigo ? `${codigo}|${descripcion || ''}` : '';
+            this.filtros.codigo = valor;
+            this.filtros.descripcion = descripcion || '';
+            this.seleccion.codigo = codigo || null;
+            this.seleccion.descripcion = descripcion || null;
+        },
+
+        async seleccionarVista(vista) {
+            this.vistaActiva = vista;
+            this.paso = this.pasoDesdeVista(vista);
+            this.mensajeVista = '';
+            await this.cargarVistaActual();
+        },
+
+        async cargarVistaActual() {
+            if (!this.vistaActiva) return;
+
+            if ((this.vistaActiva === 'tendencia' || this.vistaActiva === 'estadisticas') && !this.obtenerCodigoSeleccionado().codigo) {
+                this.mensajeVista = 'Seleccione un código de error para generar esta gráfica.';
+                return;
+            }
+
+            this.mensajeVista = '';
+
+            if (this.vistaActiva === 'ponderacion') {
+                await this.cargarPonderacion();
+            } else if (this.vistaActiva === 'riesgo') {
+                await this.cargarRiesgo();
+            } else if (this.vistaActiva === 'tendencia') {
+                await Promise.all([
+                    this.cargarTendencia(),
+                    this.cargarUptimeVsDowntime(),
+                ]);
+            } else if (this.vistaActiva === 'estadisticas') {
+                await this.cargarEstadisticas();
+            }
+        },
+
+        async aplicarFiltros() {
+            if (!this.vistaActiva) return;
+
+            this.mensajeVista = '';
+
+            if ((this.vistaActiva === 'tendencia' || this.vistaActiva === 'estadisticas') && !this.obtenerCodigoSeleccionado().codigo) {
+                this.mensajeVista = 'Seleccione un código de error para generar esta gráfica.';
+                return;
+            }
+
+            await this.cargarVistaActual();
+        },
+
+        onCambioPlanta() {
+            this.filtros.codigo = '';
+            this.filtros.descripcion = '';
+            this.seleccion.codigo = null;
+            this.seleccion.descripcion = null;
+            this.aplicarFiltros();
+        },
+
+        onCambioEquipo() {
+            this.filtros.codigo = '';
+            this.filtros.descripcion = '';
+            this.seleccion.codigo = null;
+            this.seleccion.descripcion = null;
+            this.aplicarFiltros();
+        },
+
+        onCambioProgramado() {
+            this.aplicarFiltros();
+        },
+
+        onCambioCodigo(valor) {
+            if (!valor) {
+                this.sincronizarCodigoSeleccionado('', '');
+            } else {
+                const [codigo, ...resto] = valor.split('|');
+                const descripcion = resto.join('|');
+                this.sincronizarCodigoSeleccionado(codigo, descripcion);
+            }
+            this.aplicarFiltros();
+        },
+
+        async limpiarFiltros() {
+            this.filtros.fechaIni = '2025-01-01';
+            this.filtros.fechaFin = '2025-06-30';
+            this.filtros.planta = '';
+            this.filtros.equipo = '';
+            this.filtros.programado = '';
+            this.sincronizarCodigoSeleccionado('', '');
+            this.filtros.pesoHoras = 0.5;
+            this.filtros.pesoEventos = 0.5;
+            this.actualizarPesoEventos();
+
+            if (this.vistaActiva) {
+                await this.cargarVistaActual();
+            }
         },
 
         normalizarPeso(valor) {
@@ -82,6 +249,9 @@ function dashboard() {
                 pesoHoras: this.filtros.pesoHoras,
                 pesoEventos: this.filtros.pesoEventos,
             });
+            if (this.filtros.planta) params.set('planta', this.filtros.planta);
+            if (this.filtros.equipo) params.set('equipo', this.filtros.equipo);
+            if (this.filtros.programado) params.set('programado', this.filtros.programado);
             try {
                 const res = await fetch(`api/ponderacion.php?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -130,6 +300,8 @@ function dashboard() {
             await this.esperarCanvasListo('chart-uptime');
             const ctx = this.getCanvasContext('chart-uptime');
             if (!ctx) return;
+
+            const codigoActual = this.obtenerCodigoSeleccionado();
 
             // Validar que datos sea un array válido
             if (!Array.isArray(datos) || datos.length === 0) {
@@ -185,9 +357,9 @@ function dashboard() {
                 label: codigo,
                 data: porCodigo.get(codigo),
                 stack: 'tiempo',
-                backgroundColor: this.getColorCodigo(codigo, codigo === this.seleccion.codigo),
+                backgroundColor: this.getColorCodigo(codigo, codigo === codigoActual.codigo),
                 borderColor: '#111827',
-                borderWidth: codigo === this.seleccion.codigo ? 3 : 2,
+                borderWidth: codigo === codigoActual.codigo ? 3 : 2,
             })));
 
             this.charts.uptimeVsDowntime = new Chart(ctx, {
@@ -230,7 +402,7 @@ function dashboard() {
             this.charts.ponderacion = new Chart(ctx, {
                 type: 'bar',
                 data: {
-                    labels: datos.map(d => `${d.Planta} - ${d.Mini} - ${d.Equipo}`),
+                    labels: datos.map(d => `${d.Planta} - ${d.Equipo}`),
                     datasets: [{
                         label: 'Ponderación',
                         data: datos.map(d => d.Ponderacion),
@@ -245,26 +417,30 @@ function dashboard() {
                         if (elements.length === 0) return;
                         const idx = elements[0].index;
                         const equipo = datos[idx];
-                        this.seleccion.planta = equipo.Planta;
-                        this.seleccion.mini = equipo.Mini;
-                        this.seleccion.equipo = equipo.Equipo;
-                        this.irPaso(2);
+                        this.filtros.planta = equipo.Planta || '';
+                        this.filtros.equipo = equipo.Equipo || '';
+                        this.seleccion.planta = equipo.Planta || null;
+                        this.seleccion.equipo = equipo.Equipo || null;
+                        this.sincronizarCodigoSeleccionado('', '');
+                        this.seleccionarVista('riesgo');
                     },
                 },
             });
             const botonDescarga = document.getElementById("descargar-ponderacion");
             if(botonDescarga) {
-                botonDescarga.addEventListener("click", () => {
+                botonDescarga.onclick = () => {
                     const link = document.createElement("a");
                     link.href = this.charts.ponderacion.toBase64Image();
                     link.download = "grafico_ponderacion.png";
                     link.click();
-                });
+                };
             }
         },
 
         async irPaso(nuevoPaso) {
             this.paso = nuevoPaso;
+            this.vistaActiva = this.vistaDesdePaso(nuevoPaso);
+            this.mensajeVista = '';
             await this.esperarRender();
 
             if (nuevoPaso === 2) {
@@ -280,29 +456,22 @@ function dashboard() {
         },
 
         async volverA(paso) {
-            this.paso = paso;
-            if (paso < 3) {
-                this.seleccion.codigo = null;
-                this.seleccion.descripcion = null;
-                return;
-            }
-
-            if (paso === 3 && this.seleccion.codigo) {
-                await Promise.all([
-                    this.cargarTendencia(),
-                    this.cargarUptimeVsDowntime(),
-                ]);
-            }
+            await this.irPaso(paso);
         },
 
         async cargarRiesgo() {
             const params = new URLSearchParams({
                 fechaIni: this.filtros.fechaIni,
                 fechaFin: this.filtros.fechaFin,
-                planta: this.seleccion.planta,
-                mini: this.seleccion.mini,
-                equipo: this.seleccion.equipo,
             });
+            if (this.filtros.planta) params.set('planta', this.filtros.planta);
+            if (this.filtros.equipo) params.set('equipo', this.filtros.equipo);
+            if (this.filtros.programado) params.set('programado', this.filtros.programado);
+            const codigoActual = this.obtenerCodigoSeleccionado();
+            if (codigoActual.codigo) {
+                params.set('codigo', codigoActual.codigo);
+                params.set('descripcion', codigoActual.descripcion || '');
+            }
             try {
                 const res = await fetch(`api/riesgo.php?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -322,8 +491,70 @@ function dashboard() {
             const ctx = this.getCanvasContext('chart-riesgo');
             if (!ctx) return;
 
+            const fondoRiesgo = {
+                id: 'fondoRiesgo',
+                beforeDatasetsDraw(chart) {
+                    const {ctx, chartArea} = chart;
+                    if (!chartArea) return;
+
+                    const width = chartArea.right - chartArea.left;
+                    const height = chartArea.bottom - chartArea.top;
+                    const cols = 5;
+                    const rows = 5;
+                    const cellWidth = width / cols;
+                    const cellHeight = height / rows;
+
+                    ctx.save();
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(chartArea.left, chartArea.top, width, height);
+
+                    for (let fila = 0; fila < rows; fila++) {
+                        for (let columna = 0; columna < cols; columna++) {
+                            const severity = fila + (cols - 1 - columna);
+                            let fill = 'rgba(255, 255, 255, 0.96)';
+
+                            if (severity <= 2) {
+                                fill = 'rgba(239, 68, 68, 0.30)';
+                            } else if (severity <= 4) {
+                                fill = 'rgba(251, 191, 36, 0.32)';
+                            }
+
+                            ctx.fillStyle = fill;
+                            ctx.fillRect(
+                                chartArea.left + (columna * cellWidth),
+                                chartArea.top + (fila * cellHeight),
+                                cellWidth,
+                                cellHeight
+                            );
+                        }
+                    }
+
+                    ctx.strokeStyle = 'rgba(51, 51, 51, 0.28)';
+                    ctx.lineWidth = 1;
+                    for (let linea = 0; linea <= cols; linea++) {
+                        const x = chartArea.left + (linea * cellWidth);
+                        ctx.beginPath();
+                        ctx.moveTo(x, chartArea.top);
+                        ctx.lineTo(x, chartArea.bottom);
+                        ctx.stroke();
+                    }
+
+                    for (let linea = 0; linea <= rows; linea++) {
+                        const y = chartArea.top + (linea * cellHeight);
+                        ctx.beginPath();
+                        ctx.moveTo(chartArea.left, y);
+                        ctx.lineTo(chartArea.right, y);
+                        ctx.stroke();
+                    }
+
+                    ctx.strokeRect(chartArea.left, chartArea.top, width, height);
+                    ctx.restore();
+                },
+            };
+
             this.charts.riesgo = new Chart(ctx, {
                 type: 'scatter',
+                plugins: [fondoRiesgo],
                 data: {
                     datasets: [{
                         label: 'Códigos de Falla',
@@ -333,8 +564,13 @@ function dashboard() {
                             codigo: d.Codigo,
                             descripcion: d.Descripcion,
                         })),
-                        backgroundColor: '#e74c3c',
+                        backgroundColor: '#dc2626',
+                        borderColor: '#000000',
+                        pointBackgroundColor: '#dc2626',
+                        pointBorderColor: '#000000',
+                        pointBorderWidth: 1,
                         pointRadius: 8,
+                        pointHoverRadius: 9,
                     }],
                 },
                 options: {
@@ -342,10 +578,12 @@ function dashboard() {
                     animation: false,
                     scales: {
                         x: {
-                            title: {display: true, text: 'Horas de Downtime'},
+                            title: {display: true, text: 'Horas de Downtime', color: '#333'},
+                            ticks: {color: '#333'},
                         },
                         y: {
-                            title: {display: true, text: 'Número de Eventos'},
+                            title: {display: true, text: 'Número de Eventos', color: '#333'},
+                            ticks: {color: '#333'},
                         },
                     },
                     plugins: {
@@ -354,27 +592,45 @@ function dashboard() {
                                 label: (ctx) => `${ctx.raw.codigo}: ${ctx.raw.descripcion}`,
                             },
                         },
+                        legend: {
+                            labels: {color: '#333'},
+                        },
                     },
                     onClick: (event, elements) => {
                         if (elements.length === 0) return;
                         const punto = datos[elements[0].index];
-                        this.seleccion.codigo = punto.Codigo;
-                        this.seleccion.descripcion = punto.Descripcion;
+                        this.sincronizarCodigoSeleccionado(punto.Codigo, punto.Descripcion);
                     },
                 },
             });
+
+            const botonDescarga = document.getElementById('descargar-riesgo');
+            if (botonDescarga) {
+                botonDescarga.onclick = () => {
+                    const link = document.createElement('a');
+                    link.href = this.charts.riesgo.toBase64Image();
+                    link.download = 'grafico_riesgo.png';
+                    link.click();
+                };
+            }
         },
 
         async cargarTendencia() {
+            const codigoActual = this.obtenerCodigoSeleccionado();
+            if (!codigoActual.codigo) {
+                this.mensajeVista = 'Seleccione un código de error para generar esta gráfica.';
+                return;
+            }
+
             const params = new URLSearchParams({
-                planta: this.seleccion.planta,
-                mini: this.seleccion.mini,
-                equipo: this.seleccion.equipo,
-                codigo: this.seleccion.codigo,
-                descripcion: this.seleccion.descripcion,
                 fechaIni: this.filtros.fechaIni,
                 fechaFin: this.filtros.fechaFin,
+                codigo: codigoActual.codigo,
+                descripcion: codigoActual.descripcion,
             });
+            if (this.filtros.planta) params.set('planta', this.filtros.planta);
+            if (this.filtros.equipo) params.set('equipo', this.filtros.equipo);
+            if (this.filtros.programado) params.set('programado', this.filtros.programado);
             try {
                 const res = await fetch(`api/tendencia.php?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -393,13 +649,21 @@ function dashboard() {
         },
 
         async cargarUptimeVsDowntime() {
+            const codigoActual = this.obtenerCodigoSeleccionado();
+            if (!codigoActual.codigo) {
+                this.mensajeVista = 'Seleccione un código de error para generar esta gráfica.';
+                return;
+            }
+
             const params = new URLSearchParams({
-                planta: this.seleccion.planta,
-                mini: this.seleccion.mini,
-                equipo: this.seleccion.equipo,
                 fechaIni: this.filtros.fechaIni,
                 fechaFin: this.filtros.fechaFin,
+                codigo: codigoActual.codigo,
+                descripcion: codigoActual.descripcion,
             });
+            if (this.filtros.planta) params.set('planta', this.filtros.planta);
+            if (this.filtros.equipo) params.set('equipo', this.filtros.equipo);
+            if (this.filtros.programado) params.set('programado', this.filtros.programado);
 
             try {
                 const res = await fetch(`api/uptime_vs_downtime.php?${params}`);
@@ -425,12 +689,14 @@ function dashboard() {
             const ctx = this.getCanvasContext('chart-tendencia');
             if (!ctx) return;
 
+            const codigoActual = this.obtenerCodigoSeleccionado();
+
             this.charts.tendencia = new Chart(ctx, {
                 type: 'bar',
                 data: {
                     labels: datos.map(d => d.NombreMes),
                     datasets: [{
-                        label: `Downtime - ${this.seleccion.codigo}`,
+                        label: `Downtime - ${codigoActual.codigo}`,
                         data: datos.map(d => d.TotalHoras),
                         backgroundColor: '#3498db',
                     }],
@@ -446,20 +712,36 @@ function dashboard() {
                     },
                 },
             });
+
+            const botonDescarga = document.getElementById('descargar-tendencia');
+            if (botonDescarga) {
+                botonDescarga.onclick = () => {
+                    const link = document.createElement('a');
+                    link.href = this.charts.tendencia.toBase64Image();
+                    link.download = 'grafico_tendencia.png';
+                    link.click();
+                };
+            }
         },
 
         
 
         async cargarEstadisticas() {
+            const codigoActual = this.obtenerCodigoSeleccionado();
+            if (!codigoActual.codigo) {
+                this.mensajeVista = 'Seleccione un código de error para generar esta gráfica.';
+                return;
+            }
+
             const paramsDt = new URLSearchParams({
                 fechaIni: this.filtros.fechaIni,
                 fechaFin: this.filtros.fechaFin,
-                planta: this.seleccion.planta,
-                mini: this.seleccion.mini,
-                equipo: this.seleccion.equipo,
-                codigo: this.seleccion.codigo,
-                descripcion: this.seleccion.descripcion,
+                codigo: codigoActual.codigo,
+                descripcion: codigoActual.descripcion,
             });
+            if (this.filtros.planta) paramsDt.set('planta', this.filtros.planta);
+            if (this.filtros.equipo) paramsDt.set('equipo', this.filtros.equipo);
+            if (this.filtros.programado) paramsDt.set('programado', this.filtros.programado);
             
             try {
                 const resDt = await fetch(`api/estadisticas_downtime.php?${paramsDt}`);
@@ -531,6 +813,18 @@ function dashboard() {
                         },
                     },
                 });
+            }
+
+            const botonDescarga = document.getElementById('descargar-estadisticas');
+            if (botonDescarga) {
+                botonDescarga.onclick = () => {
+                    const link = document.createElement('a');
+                    const fuente = this.charts.histDt || this.charts.histUt;
+                    if (!fuente) return;
+                    link.href = fuente.toBase64Image();
+                    link.download = 'estadisticas.png';
+                    link.click();
+                };
             }
         },
     };

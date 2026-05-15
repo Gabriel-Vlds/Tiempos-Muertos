@@ -1,14 +1,40 @@
 <?php
 require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
-
 try {
-	$params = requireParams(['planta', 'mini', 'equipo', 'codigo', 'descripcion', 'fechaIni', 'fechaFin']);
+	$params = requireParams(['codigo', 'descripcion', 'fechaIni', 'fechaFin']);
 	if (!validarFecha($params['fechaIni']) || !validarFecha($params['fechaFin'])) {
 		jsonError('Formato de fecha invalido. Usa YYYY-MM-DD.');
 	}
 
 	$pdo = getDB();
+
+	$condiciones = ["Fecha BETWEEN :fechaIni AND :fechaFin", 'Codigo = :codigo', 'Descripcion = :descripcion'];
+	$valores = [
+		':fechaIni' => $params['fechaIni'],
+		':fechaFin' => $params['fechaFin'],
+		':codigo' => $params['codigo'],
+		':descripcion' => $params['descripcion'],
+	];
+
+	$planta = trim((string)(getParam('planta', '')));
+	$equipo = trim((string)(getParam('equipo', '')));
+	$programado = trim((string)(getParam('programado', '')));
+
+	if ($planta !== '') {
+		$condiciones[] = 'Planta = :planta';
+		$valores[':planta'] = $planta;
+	}
+
+	if ($equipo !== '') {
+		$condiciones[] = 'Equipo = :equipo';
+		$valores[':equipo'] = $equipo;
+	}
+
+	if ($programado !== '') {
+		$condiciones[] = 'Programado = :programado';
+		$valores[':programado'] = $programado;
+	}
 
 	$sql = "
 		SELECT
@@ -16,26 +42,13 @@ try {
 			DATE_FORMAT(Fecha, '%b') AS NombreMes,
 			SUM(Horas) AS TotalHoras
 		FROM tm_uptime
-		WHERE Fecha BETWEEN :fechaIni AND :fechaFin
-		  AND Planta = :planta
-		  AND Mini = :mini
-		  AND Equipo = :equipo
-		  AND Codigo = :codigo
-		  AND Descripcion = :descripcion
+		WHERE " . implode(' AND ', $condiciones) . "
 		GROUP BY MONTH(Fecha), NombreMes
 		ORDER BY Mes
 	";
 
 	$stmt = $pdo->prepare($sql);
-	$stmt->execute([
-		':fechaIni' => $params['fechaIni'],
-		':fechaFin' => $params['fechaFin'],
-		':planta' => $params['planta'],
-		':mini' => $params['mini'],
-		':equipo' => $params['equipo'],
-		':codigo' => $params['codigo'],
-		':descripcion' => $params['descripcion'],
-	]);
+	$stmt->execute($valores);
 
 	$rows = $stmt->fetchAll();
 
