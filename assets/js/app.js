@@ -270,6 +270,14 @@ function dashboard() {
             this.filtros.pesoHoras = Number((1 - this.filtros.pesoEventos).toFixed(2));
         },
 
+        async aplicarPesos() {
+            this.actualizarPesoEventos();
+
+            if (this.vistaActiva === 'ponderacion') {
+                await this.cargarPonderacion();
+            }
+        },
+
         async esperarRender() {
             await this.$nextTick();
             await new Promise(requestAnimationFrame);
@@ -863,8 +871,7 @@ function dashboard() {
             }
         },
 
-        
-
+    
         async cargarEstadisticas() {
             const codigoActual = this.obtenerCodigoSeleccionado();
             if (!codigoActual.codigo) {

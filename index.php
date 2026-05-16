@@ -249,6 +249,7 @@ $pdo = getDB();
                 </div>
 
                 <div class="panel-filtros__acciones">
+                    <button type="button" id="boton-aplicar-pesos" @click="aplicarPesos()">Aplicar pesos</button>
                     <button id="boton-limpiar" @click="limpiarFiltros()">Limpiar filtros</button>
                     <button class="boton-secundario" @click="vistaActiva = null; paso = 0; mensajeVista = '';">Cambiar gráfica</button>
                 </div>
