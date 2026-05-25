@@ -1,3 +1,14 @@
+function appendArrayParams(params, key , arr){
+    if (!Array.isArray(arr) || arr.length === 0 ) return;
+    arr.forEach(v => {
+        if (v !== null && v !== undefined && String(v).trim() !== ''){
+            params.append(key, String(v));
+        }
+    });
+}
+
+
+
 function dashboard() {
     return {
         // Estado de navegación
@@ -39,8 +50,8 @@ function dashboard() {
             planta: '',
             equipo: '',
             programado: '',
-            // `codigos` soporta selección múltiple. Mantengo `codigo`/`descripcion` por compatibilidad.
             codigos: [],
+            codigosRiesgo: [],
             codigo: '',
             descripcion: '',
             pesoHoras: 0.5,
@@ -62,13 +73,73 @@ function dashboard() {
         
         // Referencias a los Chart.js instanciados
         charts: {},
+        modalExportar:{
+            abierto: false,
+            comunes: {
+                fechaIni: '2025-01-01',
+                fechaFin: '2025-06-30',
+                pesoHoras: 0.5,
+                pesoEventos: 0.5,
+            },
+            secciones: {
+                ponderacion: {
+                    filtros: {
+                        planta: '',
+                        equipo: '',
+                        programado: '',
+                    },
+                },
+                riesgo: {
+                    filtros: {
+                        planta: '',
+                        equipo: '',
+                        programado: '',
+                        codigo: '',
+                        codigos: [],
+                    },
+                },
+                estadisticas: {
+                    filtros: {
+                        planta: '',
+                        equipo: '',
+                        programado: '',
+                        codigo: '',
+                        codigos: [],
+                        tipoEstadistica: 'ambos',
+                    },
+                },
+            },
+            opciones: {
+                ponderacion: { equipos: [] },
+                riesgo: { equipos: [], codigos: [] },
+                estadisticas: { equipos: [], codigos: [] },
+            },
+        },
 
         async init() {
             await this.esperarRender();
+            this.reubicarModalExportar();
             this.actualizarPesoEventos();
             // Cargar listas dependientes al iniciar
             this.cargarOpcionesEquipos();
             this.cargarOpcionesCodigos();
+        },
+
+        reubicarModalExportar() {
+            const modal = document.querySelector('.modal-exportar');
+            const dashboard = document.querySelector('.dashboard');
+
+            if (!modal || !dashboard) return;
+
+            if (modal.parentElement !== dashboard) {
+                dashboard.appendChild(modal);
+            }
+
+            modal.removeAttribute('x-cloak');
+
+            if (window.Alpine && typeof window.Alpine.initTree === 'function') {
+                window.Alpine.initTree(modal);
+            }
         },
 
         vistaDesdePaso(paso) {
@@ -114,15 +185,346 @@ function dashboard() {
             return { codigo: '', descripcion: '' };
         },
 
-        sincronizarCodigoSeleccionado(codigo, descripcion) {
-            // Mantener compatibilidad: actualiza `codigos` y `codigo`.
-            this.filtros.codigos = codigo ? [codigo] : [];
-            const valor = codigo ? `${codigo}|${descripcion || ''}` : '';
-            this.filtros.codigo = valor;
-            this.filtros.descripcion = descripcion || '';
+        seleccionarCodigoRiesgo(codigo){
+            const descripcion = this.opcionesCodigos.find(item => item.codigo === codigo)?.Descripcion || '';
+            this.filtros.codigos = [codigo];
+            this.filtros.codigo = codigo ? `${codigo}|${descripcion}` : '';
+            this.filtros.descripcion = descripcion;
             this.seleccion.codigo = codigo || null;
             this.seleccion.descripcion = descripcion || null;
+
+            this.seleccionarVista('tendencia');
         },
+
+        seleccionarCodigoEstadisticas(codigo){
+            const descripcion = this.opcionesCodigos.find(item => item.codigo === codigo)?.Descripcion || '';
+            this.filtros.codigos = [codigo];
+            this.filtros.codigo = codigo ? `${codigo}|${descripcion}` : '';
+            this.filtros.descripcion = descripcion;
+            this.seleccion.codigo = codigo || null;
+            this.seleccion.descripcion = descripcion || null;
+
+            this.seleccionarVista('estadisticas');
+        },
+
+        crearFiltrosExportacionBase() {
+            return {
+                comunes: {
+                    fechaIni: this.filtros.fechaIni,
+                    fechaFin: this.filtros.fechaFin,
+                    pesoHoras: this.filtros.pesoHoras,
+                    pesoEventos: this.filtros.pesoEventos,
+                },
+                ponderacion: {
+                    filtros: {
+                        planta: this.filtros.planta,
+                        equipo: this.filtros.equipo,
+                        programado: this.filtros.programado,
+                    },
+                },
+                riesgo: {
+                    filtros: {
+                        planta: this.filtros.planta,
+                        equipo: this.filtros.equipo,
+                        programado: this.filtros.programado,
+                        codigo: '',
+                        codigos: [],
+                    },
+                },
+                estadisticas: {
+                    filtros: {
+                        planta: this.filtros.planta,
+                        equipo: this.filtros.equipo,
+                        programado: this.filtros.programado,
+                        codigo: '',
+                        codigos: [],
+                        tipoEstadistica: 'ambos',
+                    },
+                },
+            };
+        },
+
+        sincronizarCodigoSeleccionado(codigo, descripcion) {
+            this.filtros.codigo = codigo || '';
+            this.filtros.descripcion = descripcion || '';
+
+            if (this.modalExportar.abierto && this.modalExportar.secciones?.estadisticas?.filtros) {
+                const codigoActual = this.obtenerCodigoSeleccionado();
+                this.modalExportar.secciones.estadisticas.filtros.codigo = codigoActual.codigo || '';
+            }
+        },
+
+        abrirModalExportar(){
+            this.modalExportar.secciones = this.crearFiltrosExportacionBase();
+            this.modalExportar.comunes.fechaIni = this.filtros.fechaIni;
+            this.modalExportar.comunes.fechaFin = this.filtros.fechaFin;
+            this.modalExportar.comunes.pesoHoras = this.filtros.pesoHoras;
+            this.modalExportar.comunes.pesoEventos = this.filtros.pesoEventos;
+
+            const codigosEstadisticas = Array.isArray(this.filtros.codigos)
+                ? [...new Set(this.filtros.codigos)].filter(Boolean)
+                : [];
+            
+            const codigosRiesgo = Array.isArray(this.filtros.codigosRiesgo)
+            ? [...new Set(this.filtros.codigosRiesgo)].filter(Boolean)
+            : [];
+
+            this.modalExportar.secciones.riesgo.filtros.codigos = [...codigosRiesgo];
+            this.modalExportar.secciones.riesgo.filtros.codigo = codigosRiesgo.join(',');
+            
+            this.modalExportar.secciones.estadisticas.filtros.codigos = [...codigosEstadisticas];
+            this.modalExportar.secciones.estadisticas.filtros.codigo = codigosEstadisticas.join(',');
+
+            this.modalExportar.abierto = true;
+            this.cargarOpcionesExportacionSeccion('ponderacion');
+            this.cargarOpcionesExportacionSeccion('riesgo');
+            this.cargarOpcionesExportacionSeccion('estadisticas');
+            this.cargarOpcionesCodigosExportacion('riesgo');
+            this.cargarOpcionesCodigosExportacion('estadisticas');
+        },
+
+        cerrarModalExportar(){
+            this.modalExportar.abierto = false;
+        },
+
+        descargarCsvDesdeModal(){
+            if (!this.modalExportar.abierto || !this.modalExportar.secciones) return;
+
+            const fechaIni = this.modalExportar.comunes?.fechaIni || '';
+            const fechaFin = this.modalExportar.comunes?.fechaFin || '';
+            const pesoHoras = this.normalizarPeso(this.modalExportar.comunes?.pesoHoras);
+            const pesoEventos = Number((1 - pesoHoras).toFixed(2));
+            const codigosRiesgo = Array.isArray(this.modalExportar.secciones.riesgo.filtros.codigos)
+                ? [...new Set(this.modalExportar.secciones.riesgo.filtros.codigos.map(codigo => String(codigo).trim()).filter(Boolean))]
+                : [];
+            const codigosEstadisticas = Array.isArray(this.modalExportar.secciones.estadisticas.filtros.codigos)
+                ? [...new Set(this.modalExportar.secciones.estadisticas.filtros.codigos.map(codigo => String(codigo).trim()).filter(Boolean))]
+                : [];
+
+            const payload = {
+                contrato: 'exportacion-unificada',
+                orden: ['ponderacion', 'riesgo', 'estadisticas'],
+                comunes: {
+                    fechaIni,
+                    fechaFin,
+                    pesoHoras,
+                    pesoEventos,
+                },
+                secciones: [
+                    {
+                        clave: 'ponderacion',
+                        filtros: {
+                            ...this.modalExportar.secciones.ponderacion.filtros,
+                            fechaIni,
+                            fechaFin,
+                            pesoHoras,
+                            pesoEventos,
+                        },
+                    },
+                    {
+                        clave: 'riesgo',
+                        filtros: {
+                            ...this.modalExportar.secciones.riesgo.filtros,
+                            fechaIni,
+                            fechaFin,
+                            codigo: codigosRiesgo.join(','),
+                            codigos: codigosRiesgo,
+                        },
+                    },
+                    {
+                        clave: 'estadisticas',
+                        filtros: {
+                            ...this.modalExportar.secciones.estadisticas.filtros,
+                            fechaIni,
+                            fechaFin,
+                            codigo: codigosEstadisticas.join(','),
+                            codigos: codigosEstadisticas,
+                        },
+                    },
+                ],
+            };
+
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = 'api/exportar_excel.php';
+            form.target = '_blank';
+            form.style.display = 'none';
+
+            const input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = 'payload';
+            input.value = JSON.stringify(payload);
+            form.appendChild(input);
+
+            document.body.appendChild(form);
+            form.submit();
+            form.remove();
+
+            this.cerrarModalExportar();
+
+        },
+
+        obtenerFiltrosSeccionExportacion(claveSeccion) {
+            const filtros = this.modalExportar.secciones?.[claveSeccion]?.filtros || {};
+            return {
+                ...filtros,
+                fechaIni: this.modalExportar.comunes?.fechaIni || filtros.fechaIni || '',
+                fechaFin: this.modalExportar.comunes?.fechaFin || filtros.fechaFin || '',
+            };
+        },
+
+        actualizarPesoHorasExportacion() {
+            const comunes = this.modalExportar.comunes;
+            comunes.pesoHoras = this.normalizarPeso(comunes.pesoHoras);
+            comunes.pesoEventos = Number((1 - comunes.pesoHoras).toFixed(2));
+        },
+
+        actualizarPesoEventosExportacion() {
+            const comunes = this.modalExportar.comunes;
+            comunes.pesoEventos = this.normalizarPeso(comunes.pesoEventos);
+            comunes.pesoHoras = Number((1 - comunes.pesoEventos).toFixed(2));
+        },
+
+        async onCambioFechaExportacion() {
+            this.modalExportar.secciones.ponderacion.filtros.fechaIni = this.modalExportar.comunes.fechaIni;
+            this.modalExportar.secciones.ponderacion.filtros.fechaFin = this.modalExportar.comunes.fechaFin;
+            this.modalExportar.secciones.riesgo.filtros.fechaIni = this.modalExportar.comunes.fechaIni;
+            this.modalExportar.secciones.riesgo.filtros.fechaFin = this.modalExportar.comunes.fechaFin;
+            this.modalExportar.secciones.estadisticas.filtros.fechaIni = this.modalExportar.comunes.fechaIni;
+            this.modalExportar.secciones.estadisticas.filtros.fechaFin = this.modalExportar.comunes.fechaFin;
+
+            await Promise.all([
+                this.cargarOpcionesExportacionSeccion('ponderacion'),
+                this.cargarOpcionesExportacionSeccion('riesgo'),
+                this.cargarOpcionesExportacionSeccion('estadisticas'),
+                this.cargarOpcionesCodigosExportacion('riesgo'),
+                this.cargarOpcionesCodigosExportacion('estadisticas'),
+            ]);
+        },
+
+        async cargarOpcionesExportacionSeccion(claveSeccion) {
+            try {
+                const filtros = this.obtenerFiltrosSeccionExportacion(claveSeccion);
+                const params = new URLSearchParams();
+                if (filtros.planta) params.set('planta', filtros.planta);
+                if (filtros.fechaIni) params.set('fechaIni', filtros.fechaIni);
+                if (filtros.fechaFin) params.set('fechaFin', filtros.fechaFin);
+                if (filtros.programado) params.set('programado', filtros.programado);
+
+                const res = await fetch(`api/opciones_equipos.php?${params}`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const equipos = await res.json();
+                if (!this.modalExportar.opciones[claveSeccion]) {
+                    this.modalExportar.opciones[claveSeccion] = {};
+                }
+                this.modalExportar.opciones[claveSeccion].equipos = Array.isArray(equipos) ? equipos : [];
+            } catch (err) {
+                console.error('Error cargando equipos para exportacion:', err);
+                if (this.modalExportar.opciones[claveSeccion]) {
+                    this.modalExportar.opciones[claveSeccion].equipos = [];
+                }
+            }
+        },
+
+        async cargarOpcionesCodigosExportacion(claveSeccion) {
+            try {
+                const filtros = this.obtenerFiltrosSeccionExportacion(claveSeccion);
+                const params = new URLSearchParams();
+                if (filtros.planta) params.set('planta', filtros.planta);
+                if (filtros.equipo) params.set('equipo', filtros.equipo);
+                if (filtros.fechaIni) params.set('fechaIni', filtros.fechaIni);
+                if (filtros.fechaFin) params.set('fechaFin', filtros.fechaFin);
+                if (filtros.programado) params.set('programado', filtros.programado);
+
+                const res = await fetch(`api/opciones_codigos.php?${params}`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const lista = await res.json();
+                if (!this.modalExportar.opciones[claveSeccion]) {
+                    this.modalExportar.opciones[claveSeccion] = {};
+                }
+                this.modalExportar.opciones[claveSeccion].codigos = Array.isArray(lista) ? lista : [];
+            } catch (err) {
+                console.error('Error cargando codigos para exportacion:', err);
+                if (this.modalExportar.opciones[claveSeccion]) {
+                    this.modalExportar.opciones[claveSeccion].codigos = [];
+                }
+            }
+        },
+
+        refrescarCodigoPrincipalExportacion(claveSeccion){
+            const filtros = this.modalExportar.secciones?.[claveSeccion]?.filtros;
+            if (!filtros) return;
+
+            filtros.codigos = Array.isArray(filtros.codigos) ? [...new Set(filtros.codigos)] : [];
+            filtros.codigo = filtros.codigos.join(',');
+        },
+
+        seleccionarCodigoExportacion(claveSeccion, codigo){
+            const filtros = this.modalExportar.secciones?.[claveSeccion]?.filtros;
+            if (!filtros) return;
+
+            const opciones = this.modalExportar.opciones?.[claveSeccion]?.codigos || [];
+            if (codigo === '__TODOS__') {
+                filtros.codigos = opciones.map(item => item.Codigo).filter(Boolean);
+            } else if (codigo) {
+                const codigos = Array.isArray(filtros.codigos) ? filtros.codigos : [];
+                if (!codigos.includes(codigo)) {
+                    codigos.push(codigo);
+                }
+                filtros.codigos = codigos;
+            } else {
+                filtros.codigos = [];
+            }
+
+            this.refrescarCodigoPrincipalExportacion(claveSeccion);
+        },
+
+        onCambioCodigoExportacion(claveSeccion, selectOrValue){
+            const filtros = this.modalExportar.secciones?.[claveSeccion]?.filtros;
+            const valor = String(selectOrValue || '').trim();
+
+            if (!filtros) return;
+
+            if (valor === '__TODOS__') {
+                this.seleccionarCodigoExportacion(claveSeccion, '__TODOS__');
+            } else if (valor) {
+                this.seleccionarCodigoExportacion(claveSeccion, valor);
+            } else {
+                filtros.codigos = [];
+                filtros.codigo = '';
+            }
+
+            this.refrescarCodigoPrincipalExportacion(claveSeccion);
+        },
+
+        quitarCodigoExportacion(claveSeccion, codigo) {
+            const filtros = this.modalExportar.secciones?.[claveSeccion]?.filtros;
+            if (!filtros) return;
+
+            filtros.codigos = (Array.isArray(filtros.codigos) ? filtros.codigos : []).filter(item => item !== codigo);
+            this.refrescarCodigoPrincipalExportacion(claveSeccion);
+        },
+
+        async onCambioPlantaExportacion(claveSeccion) {
+            await this.cargarOpcionesExportacionSeccion(claveSeccion);
+            if (claveSeccion === 'riesgo') {
+                await this.cargarOpcionesCodigosExportacion(claveSeccion);
+            }
+            if (claveSeccion === 'estadisticas') {
+                await this.cargarOpcionesCodigosExportacion(claveSeccion);
+            }
+        },
+
+        async onCambioEquipoExportacion(claveSeccion) {
+            if (claveSeccion === 'riesgo') {
+                await this.cargarOpcionesCodigosExportacion(claveSeccion);
+            }
+            if (claveSeccion === 'estadisticas') {
+                await this.cargarOpcionesCodigosExportacion(claveSeccion);
+            }
+        },
+
+
 
         async seleccionarVista(vista) {
             this.vistaActiva = vista;
@@ -199,21 +601,22 @@ function dashboard() {
             const valor = select ? String(select.value || '').trim() : '';
             if (!valor) return;
 
-            const codigo = valor;
             if (!Array.isArray(this.filtros.codigos)) {
                 this.filtros.codigos = [];
             }
-
-            if (!this.filtros.codigos.includes(codigo)) {
-                this.filtros.codigos = [...this.filtros.codigos, codigo];
+            if (valor === '__TODOS__') {
+                this.filtros.codigos = this.opcionesCodigos.map(item => item.Codigo).filter(Boolean);
+            } else if (!this.filtros.codigos.includes(valor)) {
+                this.filtros.codigos = [...this.filtros.codigos, valor];
             }
 
-            const descripcion = this.opcionesCodigos.find(item => item.Codigo === codigo)?.Descripcion || '';
-            this.filtros.codigo = codigo ? `${codigo}|${descripcion}` : '';
+            const codigoPrincipal = this.filtros.codigos[0] || '';
+            const descripcion = this.opcionesCodigos.find(item => item.Codigo === (valor === '__TODOS__' ? codigoPrincipal : valor))?.Descripcion || '';
+            this.filtros.codigo = this.filtros.codigos.length > 0 ? `${this.filtros.codigos[0]}|${descripcion}` : '';
             this.filtros.descripcion = descripcion;
-            this.seleccion.codigo = codigo || null;
+            this.seleccion.codigo = this.filtros.codigos[0] || null;
             this.seleccion.descripcion = descripcion || null;
-
+            
             if (select) {
                 select.value = '';
             }
@@ -221,35 +624,42 @@ function dashboard() {
             this.aplicarFiltros();
         },
 
-        onCambioCodigo(valor) {
-            // Mantenemos la función para compatibilidad con select antiguo; en la nueva UI usamos x-model sobre `filtros.codigos`.
-            if (!valor) {
-                this.filtros.codigos = [];
-                this.sincronizarCodigoSeleccionado('', '');
-            } else {
-                const [codigo, ...resto] = valor.split('|');
-                const descripcion = resto.join('|');
-                this.filtros.codigos = [codigo];
-                this.sincronizarCodigoSeleccionado(codigo, descripcion);
-            }
-            this.aplicarFiltros();
-        },
-
-        async limpiarFiltros() {
+        async limpiarFiltros(opciones = {}) {
             this.filtros.fechaIni = '2025-01-01';
             this.filtros.fechaFin = '2025-06-30';
             this.filtros.planta = '';
             this.filtros.equipo = '';
             this.filtros.programado = '';
             this.filtros.codigos = [];
+            this.filtros.codigosRiesgo = [];
+            this.filtros.codigo = '';
+            this.filtros.descripcion = '';
             this.sincronizarCodigoSeleccionado('', '');
+            this.seleccion.codigo = null;
+            this.seleccion.descripcion = null;
             this.filtros.pesoHoras = 0.5;
             this.filtros.pesoEventos = 0.5;
             this.actualizarPesoEventos();
 
-            if (this.vistaActiva) {
+            if (this.modalExportar?.secciones?.riesgo?.filtros){
+                this.modalExportar.secciones.riesgo.filtros.codigos = [];
+                this.modalExportar.secciones.riesgo.filtros.codigo = '';
+            }
+            if(this.modalExportar?.secciones?.estadisticas?.filtros){
+                this.modalExportar.secciones.estadisticas.filtros.codigos = [];
+                this.modalExportar.secciones.estadisticas.filtros.codigo = '';
+            }
+
+            if (this.vistaActiva && !opciones.saliendoDelMenu) {
                 await this.cargarVistaActual();
             }
+        },
+
+        async volverAlMenu() {
+            this.vistaActiva = null;
+            this.paso = 0;
+            this.mensajeVista = '';
+            await this.limpiarFiltros({ saliendoDelMenu: true });
         },
 
         normalizarPeso(valor) {
@@ -356,7 +766,9 @@ function dashboard() {
         async cargarOpcionesEquipos() {
             try {
                 const params = new URLSearchParams();
-                if (this.filtros.planta) params.set('planta', this.filtros.planta);
+                if (this.filtros.planta) {
+                    params.set('planta', this.filtros.planta);
+                }
                 if (this.filtros.fechaIni) params.set('fechaIni', this.filtros.fechaIni);
                 if (this.filtros.fechaFin) params.set('fechaFin', this.filtros.fechaFin);
                 if (this.filtros.programado) params.set('programado', this.filtros.programado);
@@ -375,7 +787,9 @@ function dashboard() {
         async cargarOpcionesCodigos(q = '') {
             try {
                 const params = new URLSearchParams();
-                if (this.filtros.planta) params.set('planta', this.filtros.planta);
+                if (this.filtros.planta) {
+                    params.set('planta', this.filtros.planta);
+                }
                 if (this.filtros.equipo) params.set('equipo', this.filtros.equipo);
                 if (this.filtros.programado) params.set('programado', this.filtros.programado);
                 if (this.filtros.fechaIni) params.set('fechaIni', this.filtros.fechaIni);
@@ -509,9 +923,33 @@ function dashboard() {
                                 label: (ctx) => `${ctx.dataset.label}: ${Number(ctx.raw).toFixed(2)} h`,
                             },
                         },
+                        legend: {
+                            labels: {color: '#333'},
+                            onClick: (event, legendItem) => {
+                                if (!legendItem || legendItem.text === 'Uptime') return;
+                                this.seleccionarCodigoEstadisticas(legendItem.text);
+                            },
+                        },
+                    },
+                    onClick: (event, elements, chart) => {
+                        if (!elements || elements.length === 0) return;
+                        const elemento = elements[0];
+                        const dataset = chart.data.datasets[elemento.datasetIndex];
+                        if (!dataset || dataset.label === 'Uptime') return;
+                        this.seleccionarCodigoEstadisticas(dataset.label);
                     },
                 },
             });
+
+            const botonDescargaUptimeVsDowntime = document.getElementById('descargar-uptime-vs-downtime');
+            if (botonDescargaUptimeVsDowntime) {
+                botonDescargaUptimeVsDowntime.onclick = () => {
+                    const link = document.createElement('a');
+                    link.href = this.charts.uptimeVsDowntime.toBase64Image();
+                    link.download = 'uptime_vs_downtime.png';
+                    link.click();
+                };
+            }
         },
 
         async dibujarPonderacion(datos) {
@@ -589,7 +1027,7 @@ function dashboard() {
             if (this.filtros.planta) params.set('planta', this.filtros.planta);
             if (this.filtros.equipo) params.set('equipo', this.filtros.equipo);
             if (this.filtros.programado) params.set('programado', this.filtros.programado);
-            // Soportar múltiples códigos (CSV) desde filtros.codigos
+
             if (Array.isArray(this.filtros.codigos) && this.filtros.codigos.length > 0) {
                 params.set('codigo', this.filtros.codigos.join(','));
             } else {
@@ -599,24 +1037,25 @@ function dashboard() {
                     params.set('descripcion', codigoActual.descripcion || '');
                 }
             }
+
             try {
                 const res = await fetch(`api/riesgo.php?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const data = await res.json();
-                this.datosRiesgo = data;
+                const lista = Array.isArray(data) ? data : [];
+                this.datosRiesgo = lista;
 
-                if (!Array.isArray(this.filtros.codigos) || this.filtros.codigos.length === 0) {
-                    const codigosDelDrillDown = [...new Set((Array.isArray(data) ? data : []).map(fila => fila.Codigo).filter(Boolean))];
-                    this.filtros.codigos = codigosDelDrillDown;
-                    const primero = codigosDelDrillDown[0] || '';
-                    const descripcion = primero ? (this.opcionesCodigos.find(item => item.Codigo === primero)?.Descripcion || '') : '';
-                    this.filtros.codigo = primero ? `${primero}|${descripcion}` : '';
-                    this.filtros.descripcion = descripcion;
-                    this.seleccion.codigo = primero || null;
-                    this.seleccion.descripcion = descripcion || null;
-                }
+                const codigosDelDrillDown = [...new Set(lista.map(fila => fila.Codigo).filter(Boolean))];
+                this.filtros.codigos = codigosDelDrillDown;
 
-                await this.dibujarRiesgo(data);
+                const primero = codigosDelDrillDown[0] || '';
+                const descripcion = primero ? (this.opcionesCodigos.find(item => item.Codigo === primero)?.Descripcion || '') : '';
+                this.filtros.codigo = primero ? `${primero}|${descripcion}` : '';
+                this.filtros.descripcion = descripcion;
+                this.seleccion.codigo = primero || null;
+                this.seleccion.descripcion = descripcion || null;
+
+                await this.dibujarRiesgo(lista);
             } catch (err) {
                 console.error('Error cargando riesgo:', err);
                 alert('Error al cargar riesgo. Revisa la consola.');
@@ -738,7 +1177,7 @@ function dashboard() {
                     onClick: (event, elements) => {
                         if (elements.length === 0) return;
                         const punto = datos[elements[0].index];
-                        this.sincronizarCodigoSeleccionado(punto.Codigo, punto.Descripcion);
+                        this.seleccionarCodigoRiesgo(punto.Codigo, punto.Descripcion);
                     },
                 },
             });
@@ -936,6 +1375,18 @@ function dashboard() {
                         },
                     },
                 });
+            }
+            const botonDescargaUptime = document.getElementById('descargar-uptime');
+            if (botonDescargaUptime) {
+                botonDescargaUptime.onclick = () => {
+                    const fuente = this.charts.histUt;
+                    if (!fuente) return;
+
+                    const link = document.createElement('a');
+                    link.href = fuente.toBase64Image();
+                    link.download = 'distribucion_uptime.png';
+                    link.click();
+                }
             }
 
             // Histograma Uptime

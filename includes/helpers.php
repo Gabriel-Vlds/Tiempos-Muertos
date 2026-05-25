@@ -41,29 +41,6 @@ function obtenerOpcionesPlantas($pdo): string {
     return $opciones;
 }
 
-function obtenerOpcionesEquipos($pdo): string {
-    $stmt = $pdo->query("SELECT DISTINCT Equipo FROM tm_uptime ORDER BY Equipo");
-    $opciones = '<option value="">Todos</option>';
-    while ($fila = $stmt->fetch(PDO::FETCH_ASSOC)) {
-        $equipo = $fila['Equipo'] ?? '';
-        $opciones .= '<option value="' . htmlspecialchars($equipo, ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars($equipo, ENT_QUOTES, 'UTF-8') . '</option>';
-    }
-    return $opciones;
-}
-
-function obtenerOpcionesCodigos($pdo): string {
-    $stmt = $pdo->query("SELECT DISTINCT Codigo, COALESCE(Descripcion, '') AS Descripcion FROM tm_uptime ORDER BY Codigo, Descripcion");
-    $opciones = '<option value="">Todos</option>';
-    while ($fila = $stmt->fetch(PDO::FETCH_ASSOC)) {
-        $codigo = $fila['Codigo'] ?? '';
-        $descripcion = $fila['Descripcion'] ?? '';
-        $value = $codigo . '|' . $descripcion;
-        $label = $descripcion !== '' ? ($codigo . ' - ' . $descripcion) : $codigo;
-        $opciones .= '<option value="' . htmlspecialchars($value, ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</option>';
-    }
-    return $opciones;
-}
-
 function obtenerOpcionesProgramado(): string {
     return '<option value="">Todos</option><option value="Programado">Programado</option><option value="No Programado">No Programado</option>';
 }

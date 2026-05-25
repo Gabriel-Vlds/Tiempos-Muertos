@@ -12,10 +12,10 @@ $pdo = getDB();
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>Análisis de Tiempos Muertos</title>
         <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231f2937'/%3E%3Ctext x='50%25' y='56%25' text-anchor='middle' font-size='34' fill='white' font-family='Arial, sans-serif'%3ETM%3C/text%3E%3C/svg%3E">
-        <link rel="stylesheet" href="assets/css/styles.css">
+        <link rel="stylesheet" href="assets/css/styles.css?v=<?php echo filemtime(__DIR__ . '/assets/css/styles.css'); ?>">
 
         <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-        <script src="assets/js/app.js"></script>
+        <script src="assets/js/app.js?v=<?php echo filemtime(__DIR__ . '/assets/js/app.js'); ?>"></script>
         <script src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.3/dist/cdn.min.js" defer></script>
     </head>
 
@@ -25,15 +25,18 @@ $pdo = getDB();
                 <header class="dashboard-header">
                     <div>   
                         <h1>Analisis tiempos muertos</h1>
-                        <p class="dashboard-subtitle">Selecciona una gráfica, luego ajusta los filtros del panel derecho para regenerarla desde cualquier nivel del drill down.</p>
+                        <p class="dashboard-subtitle">Selecciona una gráfica, luego ajusta los filtros del panel derecho para regenerarla.</p>
                     </div>
-                    <button class="boton-secundario" x-show="vistaActiva" @click="vistaActiva = null; paso = 0; mensajeVista = '';">Volver al menú</button>
+                    <div class="botones-dashboard">
+                        <button class="boton-secundario" x-show="vistaActiva" @click="volverAlMenu()">Volver al menú</button>
+                        <button id="boton-exportar"  @click="abrirModalExportar()">Exportar CSV</button>
+                    </div>
                 </header>
 
                 <section class="menu-graficas" x-show="!vistaActiva">
                     <div class="menu-graficas__intro">
                         <h2>Elige el tipo de gráfica</h2>
-                        <p>Cada opción incluye una referencia visual para anticipar el resultado antes de aplicar los filtros.</p>
+                        <p>Elige que tipo de grafica quieres generar sobre los datos de tiempos muertos..</p>
                     </div>
 
                     <div class="menu-graficas__grid">
@@ -115,7 +118,10 @@ $pdo = getDB();
                         <button id="descargar-tendencia">Descargar</button>
                     </div>
                     <canvas id="chart-tendencia" width="1200" height="600"></canvas>
-                    <h3>Uptime VS Downtime</h3>
+                    <div class="seccion-grafica__encabezado">
+                        <h3>Uptime VS Downtime</h3>
+                        <button id="descargar-uptime-vs-downtime">Descargar</button>
+                    </div>
                     <canvas id="chart-uptime" width="1200" height="600"></canvas>
                 </section>
 
@@ -146,7 +152,10 @@ $pdo = getDB();
                             </template>
                         </tbody>
                     </table>
-                    <h3>Distribucion de Uptime</h3>
+                    <div class="seccion-grafica__encabezado seccion-grafica__encabezado--subtitulo">
+                        <h3>Distribucion de Uptime</h3>
+                        <button id="descargar-uptime">Descargar</button>
+                    </div>
                     <canvas id="chart-hist-uptime" width="1200" height="600"></canvas>
                     <table class="tabla-intervalos" x-show="datosEstadisticas.uptime && datosEstadisticas.uptime.bins && datosEstadisticas.uptime.bins.length">
                         <thead>
@@ -175,7 +184,6 @@ $pdo = getDB();
             <aside class="panel-filtros">
                 <div class="panel-filtros__encabezado">
                     <h2>Filtros</h2>
-                    <p id="filtros-descripcion">Usa estos controles para regenerar cualquier gráfica sin perder el contexto del drill down.</p>
                 </div>
 
                 <div class="filtros-fechas filtros-bloque">
@@ -216,6 +224,7 @@ $pdo = getDB();
                         Codigo de error
                         <select id="select-codigo" @change="agregarCodigoDesdeSelect($event.target)">
                             <option value="">Selecciona un código</option>
+                            <option value="__TODOS__">Todos los codigos</option>
                             <template x-for="codigo in opcionesCodigos" :key="codigo.Codigo">
                                 <option :value="codigo.Codigo" x-text="codigo.Descripcion ? `${codigo.Codigo} - ${codigo.Descripcion}` : codigo.Codigo"></option>
                             </template>
@@ -224,7 +233,7 @@ $pdo = getDB();
 
                     <div class="chips-codigos" x-show="filtros.codigos && filtros.codigos.length">
                         <template x-for="codigo in filtros.codigos" :key="codigo">
-                            <span class="chip-codigo">
+                            <span class="chip-codigo" role="button" tabindex="0" @click="seleccionarCodigoRiesgo(codigo)" @keydown.enter.prevent="seleccionarCodigoRiesgo(codigo)" @keydown.space.prevent="seleccionarCodigoRiesgo(codigo)">
                                 <span x-text="etiquetaCodigo(codigo)"></span>
                                 <button type="button" class="chip-codigo__quitar" @click="quitarCodigoSeleccionado(codigo)" aria-label="Quitar código">×</button>
                             </span>
@@ -251,7 +260,184 @@ $pdo = getDB();
                 <div class="panel-filtros__acciones">
                     <button type="button" id="boton-aplicar-pesos" @click="aplicarPesos()">Aplicar pesos</button>
                     <button id="boton-limpiar" @click="limpiarFiltros()">Limpiar filtros</button>
-                    <button class="boton-secundario" @click="vistaActiva = null; paso = 0; mensajeVista = '';">Cambiar gráfica</button>
+                    <button class="boton-secundario" @click="vistaActiva = null; paso = 0; mensajeVista = '' ;">Cambiar gráfica</button>
+                </div>
+               
+                    </div>
+                </div>
+                <div
+                class="modal-exportar"
+                x-show="modalExportar.abierto"
+                x-cloak 
+                @keydown.escape.window="cerrarModalExportar()">
+
+                <div class="modal-exportar__overlay" @click="cerrarModalExportar()"></div>
+
+                <div class="modal-exportar__contenido">
+                    <div class="modal-exportar__encabezado">
+                        <h3>Exportar CSV unificado</h3>
+                        <button type="button" class="modal-exportar__cerrar" @click="cerrarModalExportar()">x</button>
+                    </div>
+
+                    <div class="modal-exportar__body">
+                        <div class="modal-exportar__grupo modal-exportar__grupo--comunes">
+                            <h4>Filtros globales</h4>
+                            <label>
+                                Fecha inicio
+                                <input type="date" x-model="modalExportar.comunes.fechaIni" @change="onCambioFechaExportacion()">
+                            </label>
+                            <label>
+                                Fecha fin
+                                <input type="date" x-model="modalExportar.comunes.fechaFin" @change="onCambioFechaExportacion()">
+                            </label>
+                            <div class="modal-exportar__pesos">
+                                <label>
+                                    Peso horas
+                                    <input type="number" min="0" max="1" step="0.01" x-model.number="modalExportar.comunes.pesoHoras" @input="actualizarPesoHorasExportacion()">
+                                </label>
+                                <label>
+                                    Peso eventos
+                                    <input type="number" min="0" max="1" step="0.01" x-model.number="modalExportar.comunes.pesoEventos" @input="actualizarPesoEventosExportacion()">
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="modal-exportar__grupo">
+                            <h4>Ponderacion</h4>
+                            <label>
+                                Planta
+                                <select x-model="modalExportar.secciones.ponderacion.filtros.planta" @change="onCambioPlantaExportacion('ponderacion')">
+                                    <option value="">Todas</option>
+                                    <?php echo obtenerOpcionesPlantas($pdo); ?>
+                                </select>
+                            </label>
+                            <label>
+                                Equipo
+                                <select x-model="modalExportar.secciones.ponderacion.filtros.equipo" @change="onCambioEquipoExportacion('ponderacion')">
+                                    <option value="">Todos</option>
+                                    <template x-for="equipo in (modalExportar.opciones.ponderacion.equipos || [])" :key="equipo">
+                                        <option :value="equipo" x-text="equipo"></option>
+                                    </template>
+                                </select>
+                            </label>
+                            <label>
+                                Programado
+                                <select x-model="modalExportar.secciones.ponderacion.filtros.programado">
+                                    <?php echo obtenerOpcionesProgramado(); ?>
+                                </select>
+                            </label>
+                        </div>
+
+                        <div class="modal-exportar__grupo modal-exportar__grupo--codigos">
+                            <h4>Riesgo</h4>
+                            <div class="modal-exportar__grupo-filtros">
+                                <label>
+                                    Planta
+                                    <select x-model="modalExportar.secciones.riesgo.filtros.planta" @change="onCambioPlantaExportacion('riesgo')">
+                                        <option value="">Todas</option>
+                                        <?php echo obtenerOpcionesPlantas($pdo); ?>
+                                    </select>
+                                </label>
+                                <label>
+                                    Equipo
+                                    <select x-model="modalExportar.secciones.riesgo.filtros.equipo" @change="onCambioEquipoExportacion('riesgo')">
+                                        <option value="">Todos</option>
+                                        <template x-for="equipo in (modalExportar.opciones.riesgo.equipos || [])" :key="equipo">
+                                            <option :value="equipo" x-text="equipo"></option>
+                                        </template>
+                                    </select>
+                                </label>
+                                <label>
+                                    Programado
+                                    <select x-model="modalExportar.secciones.riesgo.filtros.programado">
+                                        <?php echo obtenerOpcionesProgramado(); ?>
+                                    </select>
+                                </label>
+                                <label>
+                                    Código de falla
+                                    <select @change="onCambioCodigoExportacion('riesgo', $event.target.value)">
+                                        <option value="">Selecciona un código</option>
+                                        <option value="__TODOS__">Todos los códigos</option>
+                                        <template x-for="codigo in (modalExportar.opciones.riesgo.codigos || [])" :key="codigo.Codigo">
+                                            <option :value="codigo.Codigo" x-text="codigo.Descripcion ? `${codigo.Codigo} - ${codigo.Descripcion}` : codigo.Codigo"></option>
+                                        </template>
+                                    </select>
+                                </label>
+                            </div>
+                            <div class="modal-exportar__chips-panel">
+                                <div class="chips-codigos" x-show="modalExportar.secciones.riesgo.filtros.codigos && modalExportar.secciones.riesgo.filtros.codigos.length">
+                                    <template x-for="codigo in modalExportar.secciones.riesgo.filtros.codigos" :key="codigo">
+                                        <span class="chip-codigo">
+                                            <span x-text="codigo"></span>
+                                            <button type="button" class="chip-codigo__quitar" @click.stop="quitarCodigoExportacion('riesgo', codigo)" aria-label="Quitar código">×</button>
+                                        </span>
+                                    </template>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="modal-exportar__grupo modal-exportar__grupo--codigos">
+                            <h4>Estadisticas</h4>
+                            <div class="modal-exportar__grupo-filtros">
+                                <label>
+                                    Planta
+                                    <select x-model="modalExportar.secciones.estadisticas.filtros.planta" @change="onCambioPlantaExportacion('estadisticas')">
+                                        <option value="">Todas</option>
+                                        <?php echo obtenerOpcionesPlantas($pdo); ?>
+                                    </select>
+                                </label>
+                                <label>
+                                    Equipo
+                                    <select x-model="modalExportar.secciones.estadisticas.filtros.equipo" @change="onCambioEquipoExportacion('estadisticas')">
+                                        <option value="">Todos</option>
+                                        <template x-for="equipo in (modalExportar.opciones.estadisticas.equipos || [])" :key="equipo">
+                                            <option :value="equipo" x-text="equipo"></option>
+                                        </template>
+                                    </select>
+                                </label>
+                                <label>
+                                    Programado
+                                    <select x-model="modalExportar.secciones.estadisticas.filtros.programado">
+                                        <?php echo obtenerOpcionesProgramado(); ?>
+                                    </select>
+                                </label>
+                                <label>
+                                    Código de error
+                                    <select @change="onCambioCodigoExportacion('estadisticas', $event.target.value)">
+                                        <option value="">Selecciona un código</option>
+                                        <option value="__TODOS__">Todos los códigos</option>
+                                        <template x-for="codigo in (modalExportar.opciones.estadisticas.codigos || [])" :key="codigo.Codigo">
+                                            <option :value="codigo.Codigo" x-text="codigo.Descripcion ? `${codigo.Codigo} - ${codigo.Descripcion}` : codigo.Codigo"></option>
+                                        </template>
+                                    </select>
+                                </label>
+                                <label>
+                                    Tipo
+                                    <select x-model="modalExportar.secciones.estadisticas.filtros.tipoEstadistica">
+                                        <option value="ambos">Ambos</option>
+                                        <option value="downtime">Downtime</option>
+                                        <option value="uptime">Uptime</option>
+                                    </select>
+                                </label>
+                            </div>
+                            <div class="modal-exportar__chips-panel">
+                                <div class="chips-codigos" x-show="modalExportar.secciones.estadisticas.filtros.codigos && modalExportar.secciones.estadisticas.filtros.codigos.length">
+                                    <template x-for="codigo in modalExportar.secciones.estadisticas.filtros.codigos" :key="codigo">
+                                        <span class="chip-codigo">
+                                            <span x-text="codigo"></span>
+                                            <button type="button" class="chip-codigo__quitar" @click.stop="quitarCodigoExportacion('estadisticas', codigo)" aria-label="Quitar código">×</button>
+                                        </span>
+                                    </template>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="panel-filtros__acciones">
+                            <button type="button" @click="descargarCsvDesdeModal()">Exportar CSV</button>
+                            <button type="button" class="boton-secundario" @click="cerrarModalExportar()">Cerrar</button>
+                        </div>
+                    </div>
+                </div>
                 </div>
             </aside>
         </div>

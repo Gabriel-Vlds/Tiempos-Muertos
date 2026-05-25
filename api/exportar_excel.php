@@ -3,262 +3,442 @@ require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
 require __DIR__ . '/../includes/stats.php';
 
-function exportarCsv(array $headers, array $rows, string $nombreArchivo): void {
+function exportarCsvSecciones(array $secciones, string $nombreArchivo): void {
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="' . $nombreArchivo . '"');
     header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
     header('Pragma: no-cache');
 
-    echo "\xEF\xBB\xBF";
-
     $salida = fopen('php://output', 'w');
-    fputcsv($salida, $headers, ';');
+    if ($salida === false) {
+        jsonError('No se pudo abrir la salida de exportacion.', 500);
+    }
 
-    foreach ($rows as $row) {
-        fputcsv($salida, $row, ';');
+    fwrite($salida, "\xEF\xBB\xBF");
+
+    $primeraSeccion = true;
+    foreach ($secciones as $seccion) {
+        $titulo = (string)($seccion['titulo'] ?? '');
+        $headers = is_array($seccion['headers'] ?? null) ? $seccion['headers'] : [];
+        $rows = is_array($seccion['rows'] ?? null) ? $seccion['rows'] : [];
+
+        $ancho = count($headers);
+        foreach ($rows as $row) {
+            if (is_array($row)) {
+                $ancho = max($ancho, count($row));
+            }
+        }
+        if ($ancho < 1){
+            $ancho = 1;
+        }
+
+        if (!$primeraSeccion) {
+            fputcsv($salida, array_fill(0, $ancho, ''), ';');
+            fputcsv($salida, array_fill(0, $ancho, ''), ';');
+        }
+        $primeraSeccion = false;
+
+        if ($titulo !== '') {
+            fputcsv($salida, rellenarFilaCsv([$titulo], $ancho), ';');
+        }
+
+        if (!empty($headers)) {
+            fputcsv($salida, rellenarFilaCsv($headers, $ancho), ';');
+        }
+
+        foreach ($rows as $row) {
+            $fila = is_array($row) ? $row : [$row];
+            fputcsv($salida, rellenarFilaCsv($fila, $ancho), ';');
+        }
     }
 
     fclose($salida);
     exit;
 }
 
-function formatearSalida(string $vista, array $rows): array {
-    return match ($vista) {
-        'ponderacion' => array_map(static fn(array $row): array => [
-            $row['Planta'],
-            $row['Mini'],
-            $row['Equipo'],
-            (float)$row['TotalHoras'],
-            (int)$row['TotalEventos'],
-            (float)$row['Ponderacion'],
+function rellenarFilaCsv(array $fila, int $ancho): array {
+    $fila = array_values($fila);
+    $faltan = $ancho - count($fila);
+    if ($faltan > 0){
+        $fila = array_merge($fila, array_fill(0, $faltan, ''));
+    }
+    return $fila;
+}
+
+function normalizarTexto($valor): string {
+    if (is_array($valor)) {
+        $valor = implode(',', array_map(static fn($item): string => trim((string)$item), $valor));
+    }
+    return trim((string)$valor);
+}
+
+function normalizarListaValores($valor): array {
+    if (is_array($valor)) {
+        $items = $valor;
+    } else {
+        $texto = normalizarTexto($valor);
+        if ($texto === '') {
+            return [];
+        }
+        $items = strpos($texto, ',') !== false ? explode(',', $texto) : [$texto];
+    }
+
+    return array_values(array_filter(array_map('normalizarTexto', $items), static fn(string $item): bool => $item !== ''));
+}
+
+function normalizarListaCodigosExportacion(array $filtros): array {
+    $codigos = normalizarListaValores($filtros['codigos'] ?? []);
+    if (!empty($codigos)) {
+        return $codigos;
+    }
+
+    $codigo = normalizarTexto($filtros['codigo'] ?? '');
+    if ($codigo === '') {
+        return [];
+    }
+
+    return strpos($codigo, ',') !== false ? normalizarListaValores($codigo) : [$codigo];
+}
+
+function formatearDecimalCsv($valor): string {
+    if (!is_numeric($valor)) {
+        return normalizarTexto($valor);
+    }
+
+    $texto = number_format((float)$valor, 4, ',', '');
+    return rtrim(rtrim($texto, '0'), ',');
+}
+
+function validarFechaRequerida(string $fecha, string $nombreCampo): void {
+    if ($fecha === '') {
+        jsonError("Falta el parametro: {$nombreCampo}");
+    }
+    if (!validarFecha($fecha)) {
+        jsonError('Formato de fecha invalido. Usa YYYY-MM-DD.');
+    }
+}
+
+function obtenerSeccion(array $payload, string $clave): array {
+    $secciones = $payload['secciones'] ?? [];
+    if (!is_array($secciones)) {
+        return [];
+    }
+
+    foreach ($secciones as $seccion) {
+        if (!is_array($seccion)) {
+            continue;
+        }
+        if (($seccion['clave'] ?? '') === $clave) {
+            return is_array($seccion['filtros'] ?? null) ? $seccion['filtros'] : [];
+        }
+    }
+
+    return [];
+}
+
+function agregarCondicionIgual(array &$params, array $filtros, string $campoFiltro, string $campoSql, string $nombreParametro): string {
+    $valor = normalizarTexto($filtros[$campoFiltro] ?? '');
+    if ($valor === '') {
+        return '';
+    }
+
+    $params[$nombreParametro] = $valor;
+    return " AND {$campoSql} = {$nombreParametro}";
+}
+
+function agregarCondicionLista(array &$params, array $filtros, string $campoFiltro, string $campoSql, string $prefijoParametro): string {
+    $valores = normalizarListaValores($filtros[$campoFiltro] ?? []);
+    if (empty($valores)) {
+        return '';
+    }
+
+    $placeholders = [];
+    foreach ($valores as $indice => $valor) {
+        $parametro = ':' . $prefijoParametro . '_' . $indice;
+        $placeholders[] = $parametro;
+        $params[$parametro] = $valor;
+    }
+
+    return ' AND ' . $campoSql . ' IN (' . implode(',', $placeholders) . ')';
+}
+
+function construirFiltroBase(array $filtros, array &$params): string {
+    $fechaIni = normalizarTexto($filtros['fechaIni'] ?? '');
+    $fechaFin = normalizarTexto($filtros['fechaFin'] ?? '');
+
+    validarFechaRequerida($fechaIni, 'fechaIni');
+    validarFechaRequerida($fechaFin, 'fechaFin');
+
+    $params[':fechaIni'] = $fechaIni;
+    $params[':fechaFin'] = $fechaFin;
+
+    $sql = ' WHERE Fecha BETWEEN :fechaIni AND :fechaFin';
+    $sql .= agregarCondicionLista($params, $filtros, 'planta', 'Planta', 'planta');
+    $sql .= agregarCondicionIgual($params, $filtros, 'equipo', 'Equipo', ':equipo');
+    $sql .= agregarCondicionIgual($params, $filtros, 'programado', 'Programado', ':programado');
+
+    return $sql;
+}
+
+function consultarPonderacion(PDO $pdo, array $filtros): array {
+    $pesoHoras = (float)($filtros['pesoHoras'] ?? 0.5);
+    $pesoEventos = (float)($filtros['pesoEventos'] ?? 0.5);
+
+    if ($pesoHoras < 0 || $pesoHoras > 1 || $pesoEventos < 0 || $pesoEventos > 1) {
+        jsonError('Los pesos deben estar entre 0 y 1.');
+    }
+
+    $params = [];
+    $sql = "
+        SELECT Planta, Mini, Equipo,
+               SUM(Horas) AS TotalHoras,
+               COUNT(*) AS TotalEventos
+        FROM tm_uptime";
+    $sql .= construirFiltroBase($filtros, $params);
+    $sql .= "
+        GROUP BY Planta, Mini, Equipo
+        ORDER BY TotalHoras DESC, TotalEventos DESC
+    ";
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $rows = aplicarPonderacion($rows, $pesoHoras, $pesoEventos);
+
+    return [
+        'titulo' => 'Ponderacion',
+        'headers' => ['Planta', 'Mini', 'Equipo', 'TotalHoras', 'TotalEventos', 'Ponderacion'],
+        'rows' => array_map(static fn(array $row): array => [
+            $row['Planta'] ?? '',
+            $row['Mini'] ?? '',
+            $row['Equipo'] ?? '',
+            formatearDecimalCsv($row['TotalHoras'] ?? 0),
+            (int)($row['TotalEventos'] ?? 0),
+            formatearDecimalCsv($row['Ponderacion'] ?? 0),
         ], $rows),
-        'riesgo' => array_map(static fn(array $row): array => [
-            $row['Codigo'],
-            $row['Descripcion'],
-            (float)$row['TotalHoras'],
-            (int)$row['TotalEventos'],
+    ];
+}
+
+function consultarRiesgo(PDO $pdo, array $filtros): array {
+    $params = [];
+    $sql = "
+        SELECT Planta, Equipo, Codigo, Descripcion,
+               SUM(Horas) AS TotalHoras,
+               COUNT(*) AS TotalEventos
+        FROM tm_uptime";
+    $sql .= construirFiltroBase($filtros, $params);
+
+    $codigos = normalizarListaCodigosExportacion($filtros);
+    if (!empty($codigos)) {
+        $placeholders = [];
+        foreach ($codigos as $indice => $codigo) {
+            $parametro = ':codigo_' . $indice;
+            $placeholders[] = $parametro;
+            $params[$parametro] = $codigo;
+        }
+        $sql .= ' AND Codigo IN (' . implode(',', $placeholders) . ')';
+    }
+
+    $sql .= "
+        GROUP BY Planta, Equipo, Codigo, Descripcion
+        ORDER BY TotalHoras DESC, TotalEventos DESC
+        LIMIT 50
+    ";
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    return [
+        'titulo' => 'Riesgo (Top 50)',
+        'headers' => ['Planta', 'Equipo', 'Codigo', 'Descripcion', 'TotalHoras', 'TotalEventos'],
+        'rows' => array_map(static fn(array $row): array => [
+            $row['Planta'] ?? '',
+            $row['Equipo'] ?? '',
+            $row['Codigo'] ?? '',
+            $row['Descripcion'] ?? '',
+            formatearDecimalCsv($row['TotalHoras'] ?? 0),
+            (int)($row['TotalEventos'] ?? 0),
         ], $rows),
-        'tendencia' => array_map(static fn(array $row): array => [
-            (int)$row['Mes'],
-            $row['NombreMes'],
-            (float)$row['TotalHoras'],
-        ], $rows),
-        'uptime_vs_downtime' => array_map(static fn(array $row): array => [
-            (int)$row['Mes'],
-            $row['NombreMes'],
-            $row['Codigo'],
-            (float)$row['TotalHoras'],
-        ], $rows),
-        'estadisticas_downtime', 'estadisticas_uptime' => array_map(static fn(array $row): array => [
-            (float)$row['inicio'],
-            (float)$row['fin'],
-            (int)$row['frecuencia'],
-            (float)$row['densidad'],
-            (float)$row['densidadAcumulada'],
-        ], $rows),
-        default => [],
-    };
+    ];
+}
+
+function consultarSerieHistograma(PDO $pdo, array $filtros, string $tipo, string $columnaValor): array {
+    $params = [];
+    $sql = 'SELECT ' . $columnaValor . ' AS Valor FROM tm_uptime';
+    $sql .= construirFiltroBase($filtros, $params);
+
+    $codigos = normalizarListaValores($filtros['codigos'] ?? []);
+    if (!empty($codigos)) {
+        $placeholders = [];
+        foreach ($codigos as $indice => $codigo) {
+            $parametro = ':codigo_' . $indice;
+            $placeholders[] = $parametro;
+            $params[$parametro] = $codigo;
+        }
+        $sql .= ' AND Codigo IN (' . implode(',', $placeholders) . ')';
+    } else {
+        $codigo = normalizarTexto($filtros['codigo'] ?? '');
+        if ($codigo !== '') {
+            $params[':codigo'] = $codigo;
+            $sql .= ' AND Codigo = :codigo';
+        }
+    }
+
+    $descripcion = normalizarTexto($filtros['descripcion'] ?? '');
+    if ($descripcion !== '') {
+        $params[':descripcion'] = $descripcion;
+        $sql .= ' AND Descripcion = :descripcion';
+    }
+
+    $sql .= ' ORDER BY ID';
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    $valores = array_map(static fn(array $row): float => (float)$row['Valor'], $stmt->fetchAll(PDO::FETCH_ASSOC));
+    $histograma = calcularHistograma($valores);
+
+    return array_map(static function (array $row) use ($tipo): array {
+        $inicio = formatearDecimalCsv($row['inicio'] ?? 0);
+        $fin = formatearDecimalCsv($row['fin'] ?? 0);
+
+        return [
+            $tipo,
+            $inicio . ' - ' . $fin,
+            $inicio,
+            $fin,
+            (int)($row['frecuencia'] ?? 0),
+            formatearDecimalCsv($row['densidad'] ?? 0),
+            formatearDecimalCsv($row['densidadAcumulada'] ?? 0),
+        ];
+    }, $histograma['bins']);
+}
+
+function consultarEstadisticas(PDO $pdo, array $filtros): array {
+    $tipoEstadistica = strtolower(normalizarTexto($filtros['tipoEstadistica'] ?? 'ambos'));
+    if (!in_array($tipoEstadistica, ['ambos', 'downtime', 'uptime'], true)) {
+        jsonError('Tipo de estadistica invalido. Usa downtime, uptime o ambos.');
+    }
+
+    $rows = [];
+    if ($tipoEstadistica === 'ambos' || $tipoEstadistica === 'downtime') {
+        $rows = array_merge($rows, consultarSerieHistograma($pdo, $filtros, 'Downtime', 'Horas'));
+    }
+    if ($tipoEstadistica === 'ambos' || $tipoEstadistica === 'uptime') {
+        $rows = array_merge($rows, consultarSerieHistograma($pdo, $filtros, 'Uptime', 'Uptime'));
+    }
+
+    return [
+        'titulo' => 'Estadisticas',
+        'headers' => ['Tipo', 'Intervalo', 'Inicio', 'Fin', 'Frecuencia', 'Densidad', 'DensidadAcumulada'],
+        'rows' => $rows,
+    ];
+}
+
+function consultarEstadisticasPorCodigo(PDO $pdo, array $filtros, string $codigo): array {
+    $filtrosCodigo = $filtros;
+    $filtrosCodigo['codigo'] = $codigo;
+    $filtrosCodigo['codigos'] = [];
+
+    $seccion = consultarEstadisticas($pdo, $filtrosCodigo);
+    $seccion['titulo'] = 'Estadisticas - ' . $codigo;
+
+    return $seccion;
+}
+
+function construirPayloadLegado(): array {
+    $codigo = normalizarTexto($_GET['codigo'] ?? '');
+    $descripcion = normalizarTexto($_GET['descripcion'] ?? '');
+    $tipoEstadistica = normalizarTexto($_GET['tipoEstadistica'] ?? 'ambos');
+
+    return [
+        'secciones' => [
+            [
+                'clave' => 'ponderacion',
+                'filtros' => [
+                    'fechaIni' => $_GET['fechaIni'] ?? '',
+                    'fechaFin' => $_GET['fechaFin'] ?? '',
+                    'planta' => $_GET['planta'] ?? '',
+                    'equipo' => $_GET['equipo'] ?? '',
+                    'programado' => $_GET['programado'] ?? '',
+                    'pesoHoras' => $_GET['pesoHoras'] ?? 0.5,
+                    'pesoEventos' => $_GET['pesoEventos'] ?? 0.5,
+                ],
+            ],
+            [
+                'clave' => 'riesgo',
+                'filtros' => [
+                    'fechaIni' => $_GET['fechaIni'] ?? '',
+                    'fechaFin' => $_GET['fechaFin'] ?? '',
+                    'planta' => $_GET['planta'] ?? '',
+                    'equipo' => $_GET['equipo'] ?? '',
+                    'programado' => $_GET['programado'] ?? '',
+                ],
+            ],
+            [
+                'clave' => 'estadisticas',
+                'filtros' => [
+                    'fechaIni' => $_GET['fechaIni'] ?? '',
+                    'fechaFin' => $_GET['fechaFin'] ?? '',
+                    'planta' => $_GET['planta'] ?? '',
+                    'equipo' => $_GET['equipo'] ?? '',
+                    'programado' => $_GET['programado'] ?? '',
+                    'codigo' => $codigo,
+                    'descripcion' => $descripcion,
+                    'tipoEstadistica' => $tipoEstadistica,
+                ],
+            ],
+        ],
+    ];
 }
 
 try {
-    $vista = getParam('vista');
-    if ($vista === null || $vista === '') {
-        jsonError('Falta el parametro: vista');
-    }
-
-    $vistasValidas = [
-        'ponderacion',
-        'riesgo',
-        'tendencia',
-        'uptime_vs_downtime',
-        'estadisticas_downtime',
-        'estadisticas_uptime',
-    ];
-
-    if (!in_array($vista, $vistasValidas, true)) {
-        jsonError('Vista no valida para exportacion.');
+    $payloadJson = normalizarTexto(getParam('payload', ''));
+    if ($payloadJson !== '') {
+        $payload = json_decode($payloadJson, true);
+        if (!is_array($payload)) {
+            jsonError('No se pudo interpretar el payload de exportacion.');
+        }
+    } else {
+        $vista = normalizarTexto(getParam('vista', ''));
+        if ($vista !== 'drilldown') {
+            jsonError('Falta el payload de exportacion.');
+        }
+        $payload = construirPayloadLegado();
     }
 
     $pdo = getDB();
-    $nombreBase = 'export_' . $vista . '_' . date('Ymd_His');
+    $secciones = [];
 
-    switch ($vista) {
-        case 'ponderacion':
-            $params = requireParams(['fechaIni', 'fechaFin', 'pesoHoras', 'pesoEventos']);
-            if (!validarFecha($params['fechaIni']) || !validarFecha($params['fechaFin'])) {
-                jsonError('Formato de fecha invalido. Usa YYYY-MM-DD.');
-            }
+    $filtrosPonderacion = obtenerSeccion($payload, 'ponderacion');
+    $filtrosRiesgo = obtenerSeccion($payload, 'riesgo');
+    $filtrosEstadisticas = obtenerSeccion($payload, 'estadisticas');
 
-            $pesoHoras = (float)$params['pesoHoras'];
-            $pesoEventos = (float)$params['pesoEventos'];
-            if ($pesoHoras < 0 || $pesoHoras > 1 || $pesoEventos < 0 || $pesoEventos > 1) {
-                jsonError('Los pesos deben estar entre 0 y 1.');
-            }
-
-            $sql = "
-                SELECT Planta, Mini, Equipo,
-                       SUM(Horas) AS TotalHoras,
-                       COUNT(*) AS TotalEventos
-                FROM tm_uptime
-                WHERE Fecha BETWEEN :fechaIni AND :fechaFin
-                  AND Programado = 'No Programado'
-                GROUP BY Planta, Mini, Equipo
-            ";
-
-            $stmt = $pdo->prepare($sql);
-            $stmt->execute([
-                ':fechaIni' => $params['fechaIni'],
-                ':fechaFin' => $params['fechaFin'],
-            ]);
-
-            $rows = aplicarPonderacion($stmt->fetchAll(), $pesoHoras, $pesoEventos);
-            $headers = ['Planta', 'Mini', 'Equipo', 'TotalHoras', 'TotalEventos', 'Ponderacion'];
-            exportarCsv($headers, formatearSalida($vista, array_slice($rows, 0, 20)), $nombreBase . '.csv');
-            break;
-
-        case 'riesgo':
-            $params = requireParams(['fechaIni', 'fechaFin', 'planta', 'mini', 'equipo']);
-            if (!validarFecha($params['fechaIni']) || !validarFecha($params['fechaFin'])) {
-                jsonError('Formato de fecha invalido. Usa YYYY-MM-DD.');
-            }
-
-            $sql = "
-                SELECT Codigo, Descripcion,
-                       SUM(Horas) AS TotalHoras,
-                       COUNT(*) AS TotalEventos
-                FROM tm_uptime
-                WHERE Fecha BETWEEN :fechaIni AND :fechaFin
-                  AND Planta = :planta
-                  AND Mini = :mini
-                  AND Equipo = :equipo
-                GROUP BY Codigo, Descripcion
-                ORDER BY TotalHoras DESC, TotalEventos DESC
-            ";
-
-            $stmt = $pdo->prepare($sql);
-            $stmt->execute([
-                ':fechaIni' => $params['fechaIni'],
-                ':fechaFin' => $params['fechaFin'],
-                ':planta' => $params['planta'],
-                ':mini' => $params['mini'],
-                ':equipo' => $params['equipo'],
-            ]);
-
-            $headers = ['Codigo', 'Descripcion', 'TotalHoras', 'TotalEventos'];
-            exportarCsv($headers, formatearSalida($vista, $stmt->fetchAll()), $nombreBase . '.csv');
-            break;
-
-        case 'tendencia':
-            $params = requireParams(['planta', 'mini', 'equipo', 'codigo', 'descripcion', 'fechaIni', 'fechaFin']);
-            if (!validarFecha($params['fechaIni']) || !validarFecha($params['fechaFin'])) {
-                jsonError('Formato de fecha invalido. Usa YYYY-MM-DD.');
-            }
-
-            $sql = "
-                SELECT
-                    MONTH(Fecha) AS Mes,
-                    DATE_FORMAT(Fecha, '%b') AS NombreMes,
-                    SUM(Horas) AS TotalHoras
-                FROM tm_uptime
-                WHERE Fecha BETWEEN :fechaIni AND :fechaFin
-                  AND Planta = :planta
-                  AND Mini = :mini
-                  AND Equipo = :equipo
-                  AND Codigo = :codigo
-                  AND Descripcion = :descripcion
-                GROUP BY MONTH(Fecha), NombreMes
-                ORDER BY Mes
-            ";
-
-            $stmt = $pdo->prepare($sql);
-            $stmt->execute([
-                ':fechaIni' => $params['fechaIni'],
-                ':fechaFin' => $params['fechaFin'],
-                ':planta' => $params['planta'],
-                ':mini' => $params['mini'],
-                ':equipo' => $params['equipo'],
-                ':codigo' => $params['codigo'],
-                ':descripcion' => $params['descripcion'],
-            ]);
-
-            $headers = ['Mes', 'NombreMes', 'TotalHoras'];
-            exportarCsv($headers, formatearSalida($vista, $stmt->fetchAll()), $nombreBase . '.csv');
-            break;
-
-        case 'uptime_vs_downtime':
-            $params = requireParams(['planta', 'mini', 'equipo', 'fechaIni', 'fechaFin']);
-            if (!validarFecha($params['fechaIni']) || !validarFecha($params['fechaFin'])) {
-                jsonError('Formato de fecha invalido. Usa YYYY-MM-DD.');
-            }
-
-            $sql = "
-                SELECT
-                    MONTH(Fecha) AS Mes,
-                    DATE_FORMAT(Fecha, '%b') AS NombreMes,
-                    Codigo,
-                    SUM(Horas) AS TotalHoras
-                FROM tm_uptime
-                WHERE Fecha BETWEEN :fechaIni AND :fechaFin
-                  AND Planta = :planta
-                  AND Mini = :mini
-                  AND Equipo = :equipo
-                GROUP BY MONTH(Fecha), NombreMes, Codigo
-                ORDER BY Mes, Codigo
-            ";
-
-            $stmt = $pdo->prepare($sql);
-            $stmt->execute([
-                ':fechaIni' => $params['fechaIni'],
-                ':fechaFin' => $params['fechaFin'],
-                ':planta' => $params['planta'],
-                ':mini' => $params['mini'],
-                ':equipo' => $params['equipo'],
-            ]);
-
-            $headers = ['Mes', 'NombreMes', 'Codigo', 'TotalHoras'];
-            exportarCsv($headers, formatearSalida($vista, $stmt->fetchAll()), $nombreBase . '.csv');
-            break;
-
-        case 'estadisticas_downtime':
-        case 'estadisticas_uptime':
-            $params = requireParams(['fechaIni', 'fechaFin', 'planta', 'mini', 'equipo', 'codigo', 'descripcion']);
-            if (!validarFecha($params['fechaIni']) || !validarFecha($params['fechaFin'])) {
-                jsonError('Formato de fecha invalido. Usa YYYY-MM-DD.');
-            }
-
-            $campo = $vista === 'estadisticas_downtime' ? 'Horas' : 'Uptime';
-            $sql = "
-                SELECT {$campo} AS Valor
-                FROM tm_uptime
-                WHERE Fecha BETWEEN :fechaIni AND :fechaFin
-                  AND Planta = :planta
-                  AND Mini = :mini
-                  AND Equipo = :equipo
-                  AND Codigo = :codigo
-                  AND Descripcion = :descripcion
-                ORDER BY ID
-            ";
-
-            $stmt = $pdo->prepare($sql);
-            $stmt->execute([
-                ':fechaIni' => $params['fechaIni'],
-                ':fechaFin' => $params['fechaFin'],
-                ':planta' => $params['planta'],
-                ':mini' => $params['mini'],
-                ':equipo' => $params['equipo'],
-                ':codigo' => $params['codigo'],
-                ':descripcion' => $params['descripcion'],
-            ]);
-
-            $valores = array_map(static fn(array $row): float => (float)$row['Valor'], $stmt->fetchAll());
-            $histograma = calcularHistograma($valores);
-            $headers = ['inicio', 'fin', 'frecuencia', 'densidad', 'densidadAcumulada'];
-            exportarCsv($headers, formatearSalida($vista, $histograma['bins']), $nombreBase . '.csv');
-            break;
+    if (!empty($filtrosPonderacion)) {
+        $secciones[] = consultarPonderacion($pdo, $filtrosPonderacion);
     }
+    if (!empty($filtrosRiesgo)) {
+        $secciones[] = consultarRiesgo($pdo, $filtrosRiesgo);
+    }
+    if (!empty($filtrosEstadisticas)) {
+        $codigosEstadisticas = normalizarListaCodigosExportacion($filtrosEstadisticas);
+        if (!empty($codigosEstadisticas)) {
+            foreach ($codigosEstadisticas as $codigoEstadistica) {
+                $secciones[] = consultarEstadisticasPorCodigo($pdo, $filtrosEstadisticas, $codigoEstadistica);
+            }
+        } else {
+            $secciones[] = consultarEstadisticas($pdo, $filtrosEstadisticas);
+        }
+    }
+
+    if (empty($secciones)) {
+        jsonError('No hay secciones validas para exportar.');
+    }
+
+    $nombreBase = 'export_drilldown_' . date('Ymd_His');
+    exportarCsvSecciones($secciones, $nombreBase . '.csv');
 } catch (PDOException $e) {
     jsonError('Error de BD: ' . $e->getMessage(), 500);
 } catch (Throwable $e) {
     jsonError('Error: ' . $e->getMessage(), 500);
 }
-?>

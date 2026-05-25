@@ -234,3 +234,24 @@ Los endpoints `tendencia.php` y `uptime_vs_downtime.php` estaban filtrando por a
 - La base de datos debe estar configurada en `includes/config.php`
 - Todos los endpoints manejan errores y devuelven mensajes JSON consistentes
 
+## Actualizaciones recientes (2026-05-22)
+
+Se hicieron varias mejoras en la interfaz de exportación y en la generación de CSV para facilitar el análisis y la compatibilidad con Excel:
+
+- Exportación por secciones: la ventana de exportación ahora permite seleccionar múltiples códigos para las secciones de `estadisticas` y `riesgo`. El backend genera una sección separada en el CSV por cada código seleccionado.
+- UI de selección: los códigos seleccionados se muestran como "chips" en la columna derecha del modal de exportación para `riesgo` y `estadisticas`.
+- Pesos comunes: los controles de ponderación (`pesoHoras` / `pesoEventos`) se han movido a los filtros comunes del modal y se normalizan automáticamente para que sumen 1.
+- CSV compatible con Excel: los CSV se generan con separador `;` y se rellenan las filas para mantener una cantidad constante de columnas por sección (evita que Excel "corrija" columnas).
+ - CSV compatible con Excel: los CSV se generan con separador `;` y se rellenan las filas para mantener una cantidad constante de columnas por sección (evita que Excel "corrija" columnas).
+   - Se escribe un BOM UTF-8 al inicio para mejorar la detección de caracteres (`fwrite($salida, "\xEF\xBB\xBF")`) en [api/exportar_excel.php](api/exportar_excel.php#L17).
+   - Los números decimales se formatean con coma decimal para que Excel en locales ES los interprete como números. La función encargada es `formatearDecimalCsv()` en [api/exportar_excel.php](api/exportar_excel.php#L103).
+   - Campos numéricos clave ya pasan por esta función en los mapeos de secciones: `Ponderacion` (filas formateadas en [api/exportar_excel.php](api/exportar_excel.php#L209-L216)) y `Riesgo` (filas formateadas en [api/exportar_excel.php](api/exportar_excel.php#L253-L260)).
+   - Si prefieres cambiar el comportamiento (usar punto decimal o exportar sin formateo), edita `formatearDecimalCsv()` en la línea indicada.
+
+## Notas para desarrolladores
+
+- Estado y limpieza: al volver al menú principal se debe limpiar también el estado local del modal (`modalExportar.secciones.*`) para evitar que las "chips" queden persistentes entre aperturas. Revisar la función `limpiarFiltros()` en `assets/js/app.js`.
+- Chart.js: los histogramas de uptime y downtime se guardan en `this.charts.histUt` y `this.charts.histDt` respectivamente; usar exactamente esos nombres cuando se invoque `toBase64Image()` (sensible a mayúsculas/minúsculas).
+- Endpoint de exportación: `api/exportar_excel.php` acepta las mismas filtros que los endpoints JSON correspondientes. Cuando se pase una lista de códigos debe aceptarse como cadena separada por comas (por ejemplo `codigo=D202,D203`).
+- Requisitos: PHP 8.x es requerido para ejecutar correctamente los endpoints y la generación de CSV.
+
