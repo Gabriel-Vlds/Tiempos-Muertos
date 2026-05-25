@@ -31,4 +31,17 @@ function requireParams(array $nombres): array {
     return $valores;
 }
 
+function obtenerOpcionesPlantas($pdo): string {
+    $stmt = $pdo->query("SELECT DISTINCT Planta FROM tm_uptime ORDER BY Planta");
+    $opciones = '<option value="">Todas</option>';
+    while ($fila = $stmt->fetch(PDO::FETCH_ASSOC)) {
+        $planta = $fila['Planta'] ?? '';
+        $opciones .= '<option value="' . htmlspecialchars($planta, ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars($planta, ENT_QUOTES, 'UTF-8') . '</option>';
+    }
+    return $opciones;
+}
+
+function obtenerOpcionesProgramado(): string {
+    return '<option value="">Todos</option><option value="Programado">Programado</option><option value="No Programado">No Programado</option>';
+}
 ?>

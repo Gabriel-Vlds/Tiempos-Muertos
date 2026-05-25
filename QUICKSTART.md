@@ -113,6 +113,25 @@ CREATE TABLE tm_uptime (
 2. Tablas con densidad de probabilidad
 3. Útil para análisis estadístico y predicción
 
+### Exportar datos y descargar distribuciones
+
+- Abrir el modal de exportación desde la vista que desees (por ejemplo, en Estadísticas o Riesgo).
+- En las secciones `riesgo` y `estadisticas` puedes seleccionar uno o varios códigos; los códigos seleccionados aparecen como "chips" en la columna derecha del modal.
+- Los pesos (`pesoHoras` y `pesoEventos`) están en los filtros comunes del modal y se normalizan automáticamente para sumar 1.
+- Al exportar, el backend genera una sección separada en el CSV por cada código seleccionado. El CSV usa `;` como separador para facilitar la apertura en Excel.
+ - Al exportar, el backend genera una sección separada en el CSV por cada código seleccionado. El CSV usa `;` como separador para facilitar la apertura en Excel.
+ - Notas y ajustes sobre el CSV:
+     - El exportador escribe un BOM UTF-8 al inicio para mejorar la detección de caracteres por Excel (ver `api/exportar_excel.php` línea 17).
+     - Para que Excel en configuración regional española interprete correctamente los números, el sistema formatea decimales usando coma. La función responsable es `formatearDecimalCsv()` en `api/exportar_excel.php` (línea 103).
+     - Los campos `TotalHoras` y `Ponderacion` en la sección `Ponderacion`, y `TotalHoras` en la sección `Riesgo`, se formatean con esa función (ver `api/exportar_excel.php` alrededor de las líneas 209 y 253).
+     - Si por alguna razón deseas exportar con punto decimal o sin formateo, edita `formatearDecimalCsv()` (línea 103) y prueba la descarga en tu Excel local.
+- Para descargar la imagen del histograma de Uptime (si está disponible), usa el botón "Descargar Uptime" en la vista de Estadísticas. Si la descarga no funciona, verifica que el gráfico exista y que la instancia Chart.js esté registrada como `histUt`.
+
+### Requisitos adicionales
+
+- PHP 8.0+ para ejecutar correctamente los endpoints y la generación de CSV.
+
+
 ## Navegación
 
 - Usa los botones de "Atrás" (breadcrumb superior) para volver a pasos anteriores
@@ -153,7 +172,7 @@ Luego edita archivos y recarga el navegador.
 
 ## Archivos Importantes
 
-- `index.html`: Interfaz de usuario
+- `index.php`: Interfaz de usuario
 - `assets/js/app.js`: Lógica del frontend
 - `assets/css/styles.css`: Estilos
 - `api/*.php`: Endpoints del backend

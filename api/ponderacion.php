@@ -19,21 +19,42 @@ try {
 
     $pdo = getDB();
 
+    $condiciones = ["Fecha BETWEEN :fechaIni AND :fechaFin"];
+    $valores = [
+        ':fechaIni' => $params['fechaIni'],
+        ':fechaFin' => $params['fechaFin'],
+    ];
+
+    $planta = trim((string)(getParam('planta', '')));
+    $equipo = trim((string)(getParam('equipo', '')));
+    $programado = trim((string)(getParam('programado', '')));
+
+    if ($planta !== '') {
+        $condiciones[] = 'Planta = :planta';
+        $valores[':planta'] = $planta;
+    }
+
+    if ($equipo !== '') {
+        $condiciones[] = 'Equipo = :equipo';
+        $valores[':equipo'] = $equipo;
+    }
+
+    if ($programado !== '') {
+        $condiciones[] = 'Programado = :programado';
+        $valores[':programado'] = $programado;
+    }
+
     $sql = "
-        SELECT Planta, Mini, Equipo,
+        SELECT Planta, Equipo,
                SUM(Horas) AS TotalHoras,
                COUNT(*) AS TotalEventos
         FROM tm_uptime
-        WHERE Fecha BETWEEN :fechaIni AND :fechaFin
-          AND Programado = 'No Programado'
-        GROUP BY Planta, Mini, Equipo
+        WHERE " . implode(' AND ', $condiciones) . "
+        GROUP BY Planta, Equipo
     ";
 
     $stmt = $pdo->prepare($sql);
-    $stmt->execute([
-        ':fechaIni' => $params['fechaIni'],
-        ':fechaFin' => $params['fechaFin'],
-    ]);
+    $stmt->execute($valores);
 
     $rows = $stmt->fetchAll();
 

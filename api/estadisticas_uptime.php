@@ -7,11 +7,6 @@ try {
 	$params = requireParams([
 		'fechaIni',
 		'fechaFin',
-		'planta',
-		'mini',
-		'equipo',
-		'codigo',
-		'descripcion',
 	]);
 
 	if (!validarFecha($params['fechaIni']) || !validarFecha($params['fechaFin'])) {
@@ -20,28 +15,60 @@ try {
 
 	$pdo = getDB();
 
+	$condiciones = ['Fecha BETWEEN :fechaIni AND :fechaFin'];
+	$valores = [
+		':fechaIni' => $params['fechaIni'],
+		':fechaFin' => $params['fechaFin'],
+	];
+
+	$codigo = trim((string)(getParam('codigo', '')));
+
+	$planta = trim((string)(getParam('planta', '')));
+	$equipo = trim((string)(getParam('equipo', '')));
+	$programado = trim((string)(getParam('programado', '')));
+
+	if ($planta !== '') {
+		$condiciones[] = 'Planta = :planta';
+		$valores[':planta'] = $planta;
+	}
+
+	if ($equipo !== '') {
+		$condiciones[] = 'Equipo = :equipo';
+		$valores[':equipo'] = $equipo;
+	}
+
+	if ($programado !== '') {
+		$condiciones[] = 'Programado = :programado';
+		$valores[':programado'] = $programado;
+	}
+
+	if ($codigo !== '') {
+		if (strpos($codigo, ',') !== false) {
+			$items = array_filter(array_map('trim', explode(',', $codigo)));
+			$placeholders = [];
+			foreach ($items as $i => $it) {
+				$ph = ':codigo_' . $i;
+				$placeholders[] = $ph;
+				$valores[$ph] = $it;
+			}
+			if (count($placeholders) > 0) {
+				$condiciones[] = 'Codigo IN (' . implode(',', $placeholders) . ')';
+			}
+		} else {
+			$condiciones[] = 'Codigo = :codigo';
+			$valores[':codigo'] = $codigo;
+		}
+	}
+
 	$sql = "
 		SELECT Uptime
 		FROM tm_uptime
-		WHERE Fecha BETWEEN :fechaIni AND :fechaFin
-		  AND Planta = :planta
-		  AND Mini = :mini
-		  AND Equipo = :equipo
-		  AND Codigo = :codigo
-		  AND Descripcion = :descripcion
+		WHERE " . implode(' AND ', $condiciones) . "
 		ORDER BY ID
 	";
 
 	$stmt = $pdo->prepare($sql);
-	$stmt->execute([
-		':fechaIni' => $params['fechaIni'],
-		':fechaFin' => $params['fechaFin'],
-		':planta' => $params['planta'],
-		':mini' => $params['mini'],
-		':equipo' => $params['equipo'],
-		':codigo' => $params['codigo'],
-		':descripcion' => $params['descripcion'],
-	]);
+	$stmt->execute($valores);
 
 	$valores = array_map(fn($row) => (float)$row['Uptime'], $stmt->fetchAll());
 
