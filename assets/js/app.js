@@ -9,9 +9,12 @@ function appendArrayParams(params, key , arr){
 
 
 
+/* == Estado global de la aplicación ==
+    Navegación, filtros y estado compartido del dashboard. */
 function dashboard() {
     return {
-        // Estado de navegación
+          /* == Estado de navegación ==
+              Guarda la vista activa y el paso que debe mostrarse. */
         paso: 0,
         vistaActiva: null,
         mensajeVista: '',
@@ -43,7 +46,8 @@ function dashboard() {
             },
         ],
         
-        // Filtros globales
+                /* == Filtros globales ==
+                     Base común que alimenta todas las consultas y gráficos. */
         filtros: {
             fechaIni: '2025-01-01',
             fechaFin: '2025-06-30',
@@ -63,7 +67,8 @@ function dashboard() {
             codigo: null,
             descripcion: null,
         },
-        // Datos de cada paso
+                /* == Datos de cada paso ==
+                     Conserva lo que devuelve cada consulta para reutilizarlo en pantalla. */
         opcionesCodigos: [],
         datosRiesgo: [],
         datosEstadisticas: {
@@ -71,7 +76,8 @@ function dashboard() {
             uptime: {bins: []},
         },
         
-        // Referencias a los Chart.js instanciados
+                /* == Gráficos y exportación ==
+                     Mantiene los charts activos y el modal de descarga sincronizado. */
         charts: {},
         modalExportar:{
             abierto: false,
@@ -116,15 +122,18 @@ function dashboard() {
             },
         },
 
+        /* == Inicialización y navegación ==
+           Arranca la vista y prepara los datos dependientes del contexto actual. */
         async init() {
             await this.esperarRender();
             this.reubicarModalExportar();
             this.actualizarPesoEventos();
-            // Cargar listas dependientes al iniciar
+            // Carga las opciones dependientes para que el panel no arranque vacío.
             this.cargarOpcionesEquipos();
             this.cargarOpcionesCodigos();
         },
 
+        // Reubica el modal dentro del dashboard para que Alpine lo controle con el resto de la pantalla.
         reubicarModalExportar() {
             const modal = document.querySelector('.modal-exportar');
             const dashboard = document.querySelector('.dashboard');
@@ -142,6 +151,7 @@ function dashboard() {
             }
         },
 
+        // Traduce el paso actual al nombre de la vista correspondiente.
         vistaDesdePaso(paso) {
             return ({
                 1: 'ponderacion',
@@ -151,6 +161,7 @@ function dashboard() {
             })[paso] || null;
         },
 
+        // Traduce el nombre de la vista al paso que usa el breadcrumb.
         pasoDesdeVista(vista) {
             return ({
                 ponderacion: 1,
@@ -161,7 +172,7 @@ function dashboard() {
         },
 
         obtenerCodigoSeleccionado() {
-            // Devuelve el primer código seleccionado (si hay multiselección) para compatibilidad con gráficas que usan un 'codigo actual'.
+            // Usa el primer código como referencia porque las gráficas leen un solo código activo.
             if (Array.isArray(this.filtros.codigos) && this.filtros.codigos.length > 0) {
                 const codigo = this.filtros.codigos[0];
                 return { codigo: codigo, descripcion: '' };
@@ -185,6 +196,7 @@ function dashboard() {
             return { codigo: '', descripcion: '' };
         },
 
+        // Selecciona el código de riesgo y salta a la vista de tendencia.
         seleccionarCodigoRiesgo(codigo){
             const descripcion = this.opcionesCodigos.find(item => item.codigo === codigo)?.Descripcion || '';
             this.filtros.codigos = [codigo];
@@ -196,6 +208,7 @@ function dashboard() {
             this.seleccionarVista('tendencia');
         },
 
+        // Selecciona el código para estadísticas y abre esa vista.
         seleccionarCodigoEstadisticas(codigo){
             const descripcion = this.opcionesCodigos.find(item => item.codigo === codigo)?.Descripcion || '';
             this.filtros.codigos = [codigo];
@@ -207,6 +220,7 @@ function dashboard() {
             this.seleccionarVista('estadisticas');
         },
 
+        // Construye el bloque base del modal para copiar los filtros activos.
         crearFiltrosExportacionBase() {
             return {
                 comunes: {
@@ -244,6 +258,8 @@ function dashboard() {
             };
         },
 
+                /* == Exportación CSV y sincronización ==
+                     Mantiene alineado el código visible con el payload que se descargará. */
         sincronizarCodigoSeleccionado(codigo, descripcion) {
             this.filtros.codigo = codigo || '';
             this.filtros.descripcion = descripcion || '';
@@ -254,6 +270,7 @@ function dashboard() {
             }
         },
 
+        // Abre el modal de exportación con una copia de los filtros actuales.
         abrirModalExportar(){
             this.modalExportar.secciones = this.crearFiltrosExportacionBase();
             this.modalExportar.comunes.fechaIni = this.filtros.fechaIni;
@@ -283,10 +300,12 @@ function dashboard() {
             this.cargarOpcionesCodigosExportacion('estadisticas');
         },
 
+        // Cierra el modal de exportación sin tocar el estado del dashboard.
         cerrarModalExportar(){
             this.modalExportar.abierto = false;
         },
 
+        // Arma el payload y envía el CSV al endpoint de exportación.
         descargarCsvDesdeModal(){
             if (!this.modalExportar.abierto || !this.modalExportar.secciones) return;
 
@@ -364,6 +383,7 @@ function dashboard() {
 
         },
 
+        // Devuelve los filtros de una sección mezclando el rango común de fechas.
         obtenerFiltrosSeccionExportacion(claveSeccion) {
             const filtros = this.modalExportar.secciones?.[claveSeccion]?.filtros || {};
             return {
@@ -373,18 +393,21 @@ function dashboard() {
             };
         },
 
+        // Mantiene el peso de horas normalizado dentro del modal de exportación.
         actualizarPesoHorasExportacion() {
             const comunes = this.modalExportar.comunes;
             comunes.pesoHoras = this.normalizarPeso(comunes.pesoHoras);
             comunes.pesoEventos = Number((1 - comunes.pesoHoras).toFixed(2));
         },
 
+        // Mantiene el peso de eventos normalizado dentro del modal de exportación.
         actualizarPesoEventosExportacion() {
             const comunes = this.modalExportar.comunes;
             comunes.pesoEventos = this.normalizarPeso(comunes.pesoEventos);
             comunes.pesoHoras = Number((1 - comunes.pesoEventos).toFixed(2));
         },
 
+        // Copia el rango de fechas del modal a cada sección exportable.
         async onCambioFechaExportacion() {
             this.modalExportar.secciones.ponderacion.filtros.fechaIni = this.modalExportar.comunes.fechaIni;
             this.modalExportar.secciones.ponderacion.filtros.fechaFin = this.modalExportar.comunes.fechaFin;
@@ -402,6 +425,7 @@ function dashboard() {
             ]);
         },
 
+        // Carga las opciones de equipos de una sección del modal.
         async cargarOpcionesExportacionSeccion(claveSeccion) {
             try {
                 const filtros = this.obtenerFiltrosSeccionExportacion(claveSeccion);
@@ -426,6 +450,7 @@ function dashboard() {
             }
         },
 
+        // Carga los códigos disponibles para una sección del modal.
         async cargarOpcionesCodigosExportacion(claveSeccion) {
             try {
                 const filtros = this.obtenerFiltrosSeccionExportacion(claveSeccion);
@@ -451,6 +476,7 @@ function dashboard() {
             }
         },
 
+        // Recompone el código principal a partir de la lista de chips.
         refrescarCodigoPrincipalExportacion(claveSeccion){
             const filtros = this.modalExportar.secciones?.[claveSeccion]?.filtros;
             if (!filtros) return;
@@ -459,6 +485,7 @@ function dashboard() {
             filtros.codigo = filtros.codigos.join(',');
         },
 
+        // Agrega o reemplaza un código en la sección exportable.
         seleccionarCodigoExportacion(claveSeccion, codigo){
             const filtros = this.modalExportar.secciones?.[claveSeccion]?.filtros;
             if (!filtros) return;
@@ -479,6 +506,7 @@ function dashboard() {
             this.refrescarCodigoPrincipalExportacion(claveSeccion);
         },
 
+        // Maneja el cambio del select de códigos dentro del modal.
         onCambioCodigoExportacion(claveSeccion, selectOrValue){
             const filtros = this.modalExportar.secciones?.[claveSeccion]?.filtros;
             const valor = String(selectOrValue || '').trim();
@@ -497,6 +525,7 @@ function dashboard() {
             this.refrescarCodigoPrincipalExportacion(claveSeccion);
         },
 
+        // Elimina un código del conjunto exportable de una sección.
         quitarCodigoExportacion(claveSeccion, codigo) {
             const filtros = this.modalExportar.secciones?.[claveSeccion]?.filtros;
             if (!filtros) return;
@@ -505,6 +534,7 @@ function dashboard() {
             this.refrescarCodigoPrincipalExportacion(claveSeccion);
         },
 
+        // Recarga filtros dependientes cuando cambia la planta dentro del modal.
         async onCambioPlantaExportacion(claveSeccion) {
             await this.cargarOpcionesExportacionSeccion(claveSeccion);
             if (claveSeccion === 'riesgo') {
@@ -515,6 +545,7 @@ function dashboard() {
             }
         },
 
+        // Recarga códigos cuando cambia el equipo dentro del modal.
         async onCambioEquipoExportacion(claveSeccion) {
             if (claveSeccion === 'riesgo') {
                 await this.cargarOpcionesCodigosExportacion(claveSeccion);
@@ -526,6 +557,8 @@ function dashboard() {
 
 
 
+                /* == Navegación entre vistas ==
+                     Cambia la pantalla y dispara la consulta que corresponde a cada paso. */
         async seleccionarVista(vista) {
             this.vistaActiva = vista;
             this.paso = this.pasoDesdeVista(vista);
@@ -533,6 +566,7 @@ function dashboard() {
             await this.cargarVistaActual();
         },
 
+        // Carga la vista activa según el paso elegido.
         async cargarVistaActual() {
             if (!this.vistaActiva) return;
 
@@ -557,6 +591,7 @@ function dashboard() {
             }
         },
 
+        // Reaplica los filtros sin salir de la vista actual.
         async aplicarFiltros() {
             if (!this.vistaActiva) return;
 
@@ -570,33 +605,38 @@ function dashboard() {
             await this.cargarVistaActual();
         },
 
+        // Reinicia planta y dependencias cuando cambia el filtro principal.
         onCambioPlanta() {
             this.filtros.codigos = [];
             this.filtros.codigo = '';
             this.filtros.descripcion = '';
             this.seleccion.codigo = null;
             this.seleccion.descripcion = null;
-            // Recargar equipos y códigos dependientes
+            // Vuelve a pedir equipos y códigos porque la planta cambia el universo de opciones disponibles.
             this.cargarOpcionesEquipos();
             this.cargarOpcionesCodigos();
             this.aplicarFiltros();
         },
 
+        // Reinicia códigos cuando cambia el equipo.
         onCambioEquipo() {
             this.filtros.codigos = [];
             this.filtros.codigo = '';
             this.filtros.descripcion = '';
             this.seleccion.codigo = null;
             this.seleccion.descripcion = null;
-            // Recargar códigos dependientes del equipo
+            // Vuelve a pedir códigos porque el equipo ya reduce el conjunto que tiene sentido mostrar.
             this.cargarOpcionesCodigos();
             this.aplicarFiltros();
         },
 
+        // Reaplica el filtro cuando cambia el estado de programado.
         onCambioProgramado() {
             this.aplicarFiltros();
         },
 
+                /* == Gestión de códigos seleccionados ==
+                     Convierte el select en chips y deja un código principal usable por las gráficas. */
         agregarCodigoDesdeSelect(select) {
             const valor = select ? String(select.value || '').trim() : '';
             if (!valor) return;
@@ -624,6 +664,7 @@ function dashboard() {
             this.aplicarFiltros();
         },
 
+        // Limpia filtros y opcionales dependientes sin perder el contexto del menú.
         async limpiarFiltros(opciones = {}) {
             this.filtros.fechaIni = '2025-01-01';
             this.filtros.fechaFin = '2025-06-30';
@@ -655,6 +696,7 @@ function dashboard() {
             }
         },
 
+        // Vuelve al menú principal y deja la pantalla en estado inicial.
         async volverAlMenu() {
             this.vistaActiva = null;
             this.paso = 0;
@@ -662,6 +704,8 @@ function dashboard() {
             await this.limpiarFiltros({ saliendoDelMenu: true });
         },
 
+                /* == Utilidades de pesos y recálculo ==
+                     Mantiene los pesos normalizados para que siempre sumen 1. */
         normalizarPeso(valor) {
             const numero = Number(valor);
             if (!Number.isFinite(numero)) return 0;
@@ -670,16 +714,19 @@ function dashboard() {
             return Number(numero.toFixed(2));
         },
 
+        // Ajusta el peso de eventos cuando cambia el de horas.
         actualizarPesoEventos() {
             this.filtros.pesoHoras = this.normalizarPeso(this.filtros.pesoHoras);
             this.filtros.pesoEventos = Number((1 - this.filtros.pesoHoras).toFixed(2));
         },
 
+        // Ajusta el peso de horas cuando cambia el de eventos.
         actualizarPesoHoras() {
             this.filtros.pesoEventos = this.normalizarPeso(this.filtros.pesoEventos);
             this.filtros.pesoHoras = Number((1 - this.filtros.pesoEventos).toFixed(2));
         },
 
+        // Recalcula la vista de ponderación cuando cambian los pesos.
         async aplicarPesos() {
             this.actualizarPesoEventos();
 
@@ -688,12 +735,14 @@ function dashboard() {
             }
         },
 
+        // Espera al siguiente render para que el DOM quede listo.
         async esperarRender() {
             await this.$nextTick();
             await new Promise(requestAnimationFrame);
             await new Promise(requestAnimationFrame);
         },
 
+        // Espera a que el canvas exista y tenga tamaño real antes de dibujar.
         async esperarCanvasListo(id) {
             for (let intento = 0; intento < 30; intento++) {
                 const canvas = document.getElementById(id);
@@ -706,11 +755,14 @@ function dashboard() {
             return document.getElementById(id);
         },
 
+        // Obtiene el contexto 2D del canvas para pasarlo a Chart.js.
         getCanvasContext(id) {
             const canvas = document.getElementById(id);
             return canvas ? canvas.getContext('2d') : null;
         },
 
+                /* == Carga de datos y gráficos ==
+                     Ejecuta consultas y dibuja las vistas que ve el usuario. */
         async cargarPonderacion() {
             const params = new URLSearchParams({
                 fechaIni: this.filtros.fechaIni,
@@ -839,7 +891,7 @@ function dashboard() {
 
             const codigoActual = this.obtenerCodigoSeleccionado();
 
-            // Validar que datos sea un array válido
+            // Antes de dibujar, confirma que sí haya datos útiles para evitar una gráfica vacía o engañosa.
             if (!Array.isArray(datos) || datos.length === 0) {
                 console.warn('No hay datos para uptime vs downtime');
                 return;
@@ -1350,7 +1402,7 @@ function dashboard() {
         },
 
         async dibujarEstadisticas(dataDt, dataUt) {
-            // Histograma Downtime
+            // Dibuja primero downtime porque sirve como base para comparar después con uptime.
             if (this.charts.histDt) this.charts.histDt.destroy();
 
             await this.esperarCanvasListo('chart-hist-downtime');
@@ -1389,7 +1441,7 @@ function dashboard() {
                 }
             }
 
-            // Histograma Uptime
+            // Completa la vista con uptime para que la distribución quede cerrada en una sola lectura.
             if (this.charts.histUt) this.charts.histUt.destroy();
 
             await this.esperarCanvasListo('chart-hist-uptime');

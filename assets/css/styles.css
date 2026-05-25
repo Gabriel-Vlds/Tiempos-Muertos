@@ -1,6 +1,5 @@
-/* =========================================================
-   Base / reset
-   ========================================================= */
+/* == Base / reset ==
+    Limpia diferencias entre navegadores y deja una base uniforme para que todo el dashboard parta del mismo punto. */
 *{
     box-sizing: border-box;
     margin: 0;
@@ -88,9 +87,8 @@ samp {
 }
 
 
-/* =========================================================
-   Layout principal del dashboard
-   ========================================================= */
+/* == Layout principal del dashboard ==
+    Define la división grande entre contenido central y panel lateral para que la pantalla se lea de un vistazo. */
 body {
     background: linear-gradient(#1b1b1b, #333);
 }
@@ -107,9 +105,8 @@ body {
     min-width: 0;
 }
 
-/* =========================================================
-   Cabecera y navegación del dashboard
-   ========================================================= */
+/* == Cabecera y navegación del dashboard ==
+    Agrupa el título, el subtítulo y los controles que acompañan al usuario durante toda la sesión. */
 .dashboard-header,
 .menu-graficas,
 .mensaje-vista,
@@ -153,9 +150,8 @@ body {
 
 .dashboard-subtitle { color: #444; }
 
-/* =========================================================
-   Botones y tarjetas compartidas
-   ========================================================= */
+/* == Botones y tarjetas compartidas ==
+    Reúne el estilo común de acciones y tarjetas para que la interacción se sienta consistente en toda la app. */
 .boton-secundario,
 .panel-filtros button,
 .seccion-grafica button,
@@ -232,9 +228,8 @@ body {
     background: #f08080;
 }
 
-/* =========================================================
-   Tarjetas de vistas previas
-   ========================================================= */
+/* == Tarjetas de vistas previas ==
+    Construye las miniaturas de cada análisis para que el menú principal comunique la idea sin abrir gráficos. */
 .menu-graficas { padding: 1rem 1.25rem 0.75rem; margin-bottom: 0.5rem; }
 
 .menu-graficas__intro h2, .menu-graficas__intro p { margin-left: 0; color: #fff; }
@@ -385,9 +380,8 @@ body {
 .preview-histogram span:nth-child(4) { height: 36%; }
 .preview-histogram span:nth-child(5) { height: 50%; }
 
-/* =========================================================
-   Controles generales y breadcrumb
-   ========================================================= */
+/* == Controles generales y breadcrumb ==
+    Da forma a los controles de navegación y filtrado que sirven como hilo conductor entre vistas. */
 .controles{
     background: white;
     padding: 0.9375rem;
@@ -445,9 +439,8 @@ body {
 
 .breadcrumb button:hover {background: #f08080;}
 
-/* =========================================================
-   Secciones principales de gráficas
-   ========================================================= */
+/* == Secciones principales de gráficas ==
+    Establece el contenedor visual de cada gráfico para que el foco quede en el dato y no en la estructura. */
 .seccion-grafica{
     background: white;
     padding: 1.25rem;
@@ -501,9 +494,8 @@ body {
     font-weight: 600;
 }
 
-/* =========================================================
-   Filtros básicos del dashboard
-   ========================================================= */
+/* == Filtros básicos del dashboard ==
+    Organiza los campos que modifican la consulta para que el usuario entienda qué controla cada ajuste. */
 .filtros{
     background: #f5f5f5;
     border-radius: 0.125rem;
@@ -677,9 +669,8 @@ input[type="range"]::-moz-range-thumb {
     }
 }
 
-/* =========================================================
-   Ajustes de escritorio para filtros
-   ========================================================= */
+/* == Ajustes de escritorio para filtros ==
+    En pantallas grandes coloca los filtros en línea para que el panel no se sienta apretado ni vertical. */
 @media (min-width: 48rem) {
     .filtros-fechas{
         gap: 0.75rem;
@@ -717,9 +708,7 @@ input[type="range"]::-moz-range-thumb {
         align-self: center;
     }
 }
-/* =========================================================
-    Controles generales y breadcrumb
-    ========================================================= */
+/* == Controles generales y breadcrumb == */
 .controles{
     background: white;
     padding: 0.9375rem;
@@ -830,9 +819,7 @@ input[type="range"]::-moz-range-thumb {
     font-weight: 600;
 }
 
-/* =========================================================
-   Filtros básicos del dashboard
-   ========================================================= */
+/* == Filtros básicos del dashboard == */
 .filtros{
     background: #f5f5f5;
     border-radius: 0.125rem;
@@ -1006,9 +993,7 @@ input[type="range"]::-moz-range-thumb {
     }
 }
 
-/* =========================================================
-   Ajustes de escritorio para filtros
-   ========================================================= */
+/* == Ajustes de escritorio para filtros == */
 @media (min-width: 48rem) {
     .filtros-fechas{
         gap: 0.75rem;
@@ -1047,9 +1032,8 @@ input[type="range"]::-moz-range-thumb {
     }
 }
 
-/* =========================================================
-    Panel lateral de filtros
-    ========================================================= */
+/* == Panel lateral de filtros ==
+    Fija el bloque que acompaña a la lectura de datos para que los cambios estén siempre a mano. */
 .panel-filtros {
     position: sticky;
     top: 1rem;
@@ -1226,9 +1210,8 @@ input[type="range"]::-moz-range-thumb {
     background: #1b1b1b;
 }
 
-/* =========================================================
-   Modal de exportación
-   ========================================================= */
+/* == Modal de exportación ==
+    Crea el panel que arma la descarga final, separando el contexto de exportación del resto de la pantalla. */
 .modal-exportar {
     position: fixed;
     inset: 0;
@@ -1387,9 +1370,8 @@ input[type="range"]::-moz-range-thumb {
     margin-top: 0;
 }
 
-/* =========================================================
-   Mensajes y secciones principales de gráficas
-   ========================================================= */
+/* == Mensajes y secciones principales de gráficas ==
+    Reúne los avisos y las vistas de datos para que la lectura del flujo visual sea más directa. */
 .mensaje-vista {
     padding: 1rem 1.1rem;
     margin-bottom: 1rem;
@@ -1468,9 +1450,8 @@ input[type="range"]::-moz-range-thumb {
     border-color: rgba(148, 163, 184, 0.16);
 }
 
-/* =========================================================
-   Responsive / ajustes por ancho de pantalla
-   ========================================================= */
+/* == Responsive / ajustes por ancho de pantalla ==
+    Reordena la pantalla cuando falta espacio para que el dashboard siga siendo entendible en móvil y tablet. */
 @media (max-width: 64rem) {
     .dashboard {
         grid-template-columns: 1fr;

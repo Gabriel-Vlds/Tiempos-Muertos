@@ -1,7 +1,7 @@
 <?php
 require_once 'includes/db.php';
 require_once 'includes/helpers.php';
-// Inicializar conexión PDO para usar en funciones helper
+// Abre la conexión al inicio para construir los select y dejar listos los filtros antes de pintar la pantalla.
 $pdo = getDB();
 ?>
 
@@ -22,6 +22,8 @@ $pdo = getDB();
     <body>
         <div class="dashboard" x-data="dashboard()" x-init="init()">
             <main class="dashboard-main">
+                 <!-- == Cabecera y navegación ==
+                     Contiene el título, el estado de la vista y las acciones que acompañan todo el recorrido. -->
                 <header class="dashboard-header">
                     <div>   
                         <h1>Analisis tiempos muertos</h1>
@@ -33,6 +35,8 @@ $pdo = getDB();
                     </div>
                 </header>
 
+                 <!-- == Menú de gráficas ==
+                     Es la pantalla de entrada: aquí el usuario elige qué análisis quiere abrir primero. -->
                 <section class="menu-graficas" x-show="!vistaActiva">
                     <div class="menu-graficas__intro">
                         <h2>Elige el tipo de gráfica</h2>
@@ -80,6 +84,8 @@ $pdo = getDB();
                     </div>
                 </section>
 
+                 <!-- == Navegación de vistas ==
+                     Permite saltar entre pasos cuando ya hay contexto cargado y se necesita cambiar de enfoque. -->
                 <nav class="breadcrumb" x-show="vistaActiva">
                     <button @click="seleccionarVista('ponderacion')">Ponderación</button>
                     <button @click="seleccionarVista('riesgo')">Riesgo</button>
@@ -91,6 +97,8 @@ $pdo = getDB();
                     <p x-text="mensajeVista"></p>
                 </section>
 
+                 <!-- == Vista de ponderación ==
+                     Muestra el ranking inicial para ubicar qué equipos concentran más tiempo perdido. -->
                 <section x-show="vistaActiva === 'ponderacion' && !mensajeVista" class="seccion-grafica">
                     <div class="seccion-grafica__encabezado">
                         <h2>Top equipos tiempos muertos</h2>
@@ -99,6 +107,8 @@ $pdo = getDB();
                     <canvas id="chart-ponderacion" width="1200" height="600"></canvas>
                 </section>
 
+                 <!-- == Vista de riesgo ==
+                     Baja al detalle de los códigos para ver qué fallas empujan el comportamiento del equipo. -->
                 <section x-show="vistaActiva === 'riesgo' && !mensajeVista" class="seccion-grafica">
                     <div class="seccion-grafica__encabezado">
                         <h2>Riesgo por codigo de falla</h2>
@@ -112,6 +122,8 @@ $pdo = getDB();
                     </div>
                 </section>
 
+                 <!-- == Vista de tendencia ==
+                     Resume la evolución en el tiempo para entender si el problema sube, baja o se repite. -->
                 <section x-show="vistaActiva === 'tendencia' && !mensajeVista" class="seccion-grafica">
                     <div class="seccion-grafica__encabezado">
                         <h2>Tendencia del codigo <span x-text="obtenerCodigoSeleccionado().codigo"></span></h2>
@@ -125,6 +137,8 @@ $pdo = getDB();
                     <canvas id="chart-uptime" width="1200" height="600"></canvas>
                 </section>
 
+                 <!-- == Vista de estadísticas ==
+                     Presenta la distribución de tiempos para revisar la forma del comportamiento, no solo su volumen. -->
                 <section x-show="vistaActiva === 'estadisticas' && !mensajeVista" class="seccion-grafica">
                     <div class="seccion-grafica__encabezado">
                         <h2>Estadisticas del codigo <span x-text="obtenerCodigoSeleccionado().codigo"></span></h2>
@@ -179,8 +193,9 @@ $pdo = getDB();
                     </table>
                 </section>
             </main>
-            
-                <!--Panel de filtros-->
+
+                 <!-- == Panel de filtros ==
+                     Mantiene los controles persistentes que ajustan la consulta sin cambiar de vista. -->
             <aside class="panel-filtros">
                 <div class="panel-filtros__encabezado">
                     <h2>Filtros</h2>

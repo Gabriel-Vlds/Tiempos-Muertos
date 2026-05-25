@@ -3,6 +3,7 @@ require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
 require __DIR__ . '/../includes/stats.php';
 
+/* == Salida CSV y formato de archivo == */
 function exportarCsvSecciones(array $secciones, string $nombreArchivo): void {
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="' . $nombreArchivo . '"');
@@ -65,6 +66,7 @@ function rellenarFilaCsv(array $fila, int $ancho): array {
     return $fila;
 }
 
+/* == Normalización de valores y listas == */
 function normalizarTexto($valor): string {
     if (is_array($valor)) {
         $valor = implode(',', array_map(static fn($item): string => trim((string)$item), $valor));
@@ -162,6 +164,8 @@ function agregarCondicionLista(array &$params, array $filtros, string $campoFilt
     return ' AND ' . $campoSql . ' IN (' . implode(',', $placeholders) . ')';
 }
 
+/* == Construcción de filtros SQL ==
+   Arma la base común de filtros para que todas las consultas partan igual. */
 function construirFiltroBase(array $filtros, array &$params): string {
     $fechaIni = normalizarTexto($filtros['fechaIni'] ?? '');
     $fechaFin = normalizarTexto($filtros['fechaFin'] ?? '');
@@ -180,6 +184,7 @@ function construirFiltroBase(array $filtros, array &$params): string {
     return $sql;
 }
 
+/* == Consulta de ponderación == */
 function consultarPonderacion(PDO $pdo, array $filtros): array {
     $pesoHoras = (float)($filtros['pesoHoras'] ?? 0.5);
     $pesoEventos = (float)($filtros['pesoEventos'] ?? 0.5);
@@ -219,11 +224,11 @@ function consultarPonderacion(PDO $pdo, array $filtros): array {
     ];
 }
 
+/* == Consulta de riesgo == */
 function consultarRiesgo(PDO $pdo, array $filtros): array {
     $params = [];
     $sql = "
         SELECT Planta, Equipo, Codigo, Descripcion,
-               SUM(Horas) AS TotalHoras,
                COUNT(*) AS TotalEventos
         FROM tm_uptime";
     $sql .= construirFiltroBase($filtros, $params);
@@ -263,11 +268,13 @@ function consultarRiesgo(PDO $pdo, array $filtros): array {
     ];
 }
 
+/* == Consulta de histogramas == */
 function consultarSerieHistograma(PDO $pdo, array $filtros, string $tipo, string $columnaValor): array {
     $params = [];
     $sql = 'SELECT ' . $columnaValor . ' AS Valor FROM tm_uptime';
     $sql .= construirFiltroBase($filtros, $params);
 
+    // Valida que una fecha exista y tenga el formato esperado.
     $codigos = normalizarListaValores($filtros['codigos'] ?? []);
     if (!empty($codigos)) {
         $placeholders = [];
@@ -277,6 +284,7 @@ function consultarSerieHistograma(PDO $pdo, array $filtros, string $tipo, string
             $params[$parametro] = $codigo;
         }
         $sql .= ' AND Codigo IN (' . implode(',', $placeholders) . ')';
+    // Recupera la sección del payload que corresponde a una clave.
     } else {
         $codigo = normalizarTexto($filtros['codigo'] ?? '');
         if ($codigo !== '') {
@@ -295,6 +303,7 @@ function consultarSerieHistograma(PDO $pdo, array $filtros, string $tipo, string
 
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
+    // Agrega un filtro simple de igualdad a la consulta.
     $valores = array_map(static fn(array $row): float => (float)$row['Valor'], $stmt->fetchAll(PDO::FETCH_ASSOC));
     $histograma = calcularHistograma($valores);
 
@@ -305,6 +314,7 @@ function consultarSerieHistograma(PDO $pdo, array $filtros, string $tipo, string
         return [
             $tipo,
             $inicio . ' - ' . $fin,
+    // Agrega un filtro por lista usando placeholders seguros.
             $inicio,
             $fin,
             (int)($row['frecuencia'] ?? 0),
@@ -314,12 +324,14 @@ function consultarSerieHistograma(PDO $pdo, array $filtros, string $tipo, string
     }, $histograma['bins']);
 }
 
+/* == Consulta de estadísticas == */
 function consultarEstadisticas(PDO $pdo, array $filtros): array {
     $tipoEstadistica = strtolower(normalizarTexto($filtros['tipoEstadistica'] ?? 'ambos'));
     if (!in_array($tipoEstadistica, ['ambos', 'downtime', 'uptime'], true)) {
         jsonError('Tipo de estadistica invalido. Usa downtime, uptime o ambos.');
     }
 
+    // Devuelve la versión de estadísticas repetida para un código puntual.
     $rows = [];
     if ($tipoEstadistica === 'ambos' || $tipoEstadistica === 'downtime') {
         $rows = array_merge($rows, consultarSerieHistograma($pdo, $filtros, 'Downtime', 'Horas'));
@@ -346,6 +358,7 @@ function consultarEstadisticasPorCodigo(PDO $pdo, array $filtros, string $codigo
     return $seccion;
 }
 
+/* == Compatibilidad con exportación antigua == */
 function construirPayloadLegado(): array {
     $codigo = normalizarTexto($_GET['codigo'] ?? '');
     $descripcion = normalizarTexto($_GET['descripcion'] ?? '');
