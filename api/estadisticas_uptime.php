@@ -4,16 +4,11 @@ require __DIR__ . '/../includes/helpers.php';
 require __DIR__ . '/../includes/stats.php';
 
 try {
-	$params = requireParams([
-		'fechaIni',
-		'fechaFin',
-	]);
+	[$fechaIni, $fechaFin] = obtenerRangoFechasRequerido();
+	$condiciones = [];
+	$valores = [];
+	agregarFiltroFecha($condiciones, $valores, $fechaIni, $fechaFin);
 
-	if (!validarFecha($params['fechaIni']) || !validarFecha($params['fechaFin'])) {
-		jsonError('Formato de fecha invalido. Usa YYYY-MM-DD.');
-	}
-
-	$pdo = getDB();
 
 	$condiciones = ['Fecha BETWEEN :fechaIni AND :fechaFin'];
 	$valores = [
