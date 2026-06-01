@@ -275,7 +275,12 @@ function consultarSerieHistograma(PDO $pdo, array $filtros, string $tipo, string
     $sql = 'SELECT ' . $columnaValor . ' AS Valor FROM tm_uptime';
     $sql .= construirFiltroBase($filtros, $params);
 
-    $codigos = normalizarListaValores($filtros['codigos'] ?? []);
+    $rawCodigos = normalizarListaValores($filtros['codigos'] ?? []);
+    $codigos = array_map(static function($c) {
+        $p = strpos($c, '|');
+        return ($p !== false) ? substr($c, 0, $p) : $c;
+    }, $rawCodigos);
+
     if (!empty($codigos)) {
         $placeholders = [];
         foreach ($codigos as $indice => $codigo) {
@@ -287,15 +292,11 @@ function consultarSerieHistograma(PDO $pdo, array $filtros, string $tipo, string
     } else {
         $codigo = normalizarTexto($filtros['codigo'] ?? '');
         if ($codigo !== '') {
-            $params[':codigo'] = $codigo;
+            $p = strpos($codigo, '|');
+            $codigoLimpio = ($p !== false) ? substr($codigo, 0, $p) : $codigo;
+            $params[':codigo'] = $codigoLimpio;
             $sql .= ' AND Codigo = :codigo';
         }
-    }
-
-    $descripcion = normalizarTexto($filtros['descripcion'] ?? '');
-    if ($descripcion !== '') {
-        $params[':descripcion'] = $descripcion;
-        $sql .= ' AND Descripcion = :descripcion';
     }
 
     $sql .= ' ORDER BY ID';
@@ -328,8 +329,8 @@ function consultarEstadisticas(PDO $pdo, array $filtros): array {
     jsonError('Tipo de estadistica invalido. Usa Downtime, uptime o ambos (valor por defecto).');
    }
 
-   $planta = normalizarTexto($filtros['planta'] ?? '') ?: 'Todas';
-   $equipo = normalizarTexto($filtros['equipo'] ?? '') ?: 'Todos';
+   $plantaLabel = normalizarTexto($filtros['planta'] ?? '') ?: 'Todas';
+   $equipoLabel = normalizarTexto($filtros['equipo'] ?? '') ?: 'Todos';
    $codigo = normalizarTexto($filtros['codigo'] ?? '');
 
    $rows = [];
@@ -341,11 +342,12 @@ function consultarEstadisticas(PDO $pdo, array $filtros): array {
    }
 
    return [
+    'titulo' => 'Estadisticas de TM' . ($codigo ? " - Código: $codigo" : ''),
     'headers' => ['Planta', 'Equipo', 'CodigoTM', 'Tipo', 'Inicio', 'Fin', 'Frecuencia', 'Densidad', 'DensidadAcumulada'],
-    'rows' => array_map(static function (array $row) use ($planta, $equipo, $codigo): array {
+    'rows' => array_map(static function (array $row) use ($plantaLabel, $equipoLabel, $codigo): array {
         return [
-            $planta,
-            $equipo,
+            $plantaLabel,
+            $equipoLabel,
             $codigo,
             $row[0] ?? '', // Tipo
             $row[2] ?? '', // Inicio (Valor numérico)

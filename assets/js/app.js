@@ -1831,13 +1831,19 @@ function dashboard() {
             if (this.filtros.programado) paramsDt.set('programado', this.filtros.programado);
             
             try {
-                const resDt = await fetch(`api/estadisticas_downtime.php?${paramsDt}`);
-                const resUt = await fetch(`api/estadisticas_uptime.php?${paramsDt}`);
+                const [resDt, resUt] = await Promise.all([
+                    fetch(`api/estadisticas_downtime.php?${paramsDt}`),
+                    fetch(`api/estadisticas_uptime.php?${paramsDt}`)
+                ]);
                 
                 if (!resDt.ok || !resUt.ok) throw new Error('Error fetching data');
                 
                 const dataDt = await resDt.json();
                 const dataUt = await resUt.json();
+
+                if (dataDt.error || dataUt.error) {
+                    throw new Error(dataDt.error || dataUt.error);
+                }
                 
                 this.datosEstadisticas = {downtime: dataDt, uptime: dataUt};
                 await this.dibujarEstadisticas(dataDt, dataUt);
@@ -1853,12 +1859,12 @@ function dashboard() {
 
             await this.esperarCanvasListo('chart-hist-downtime');
             const ctxDt = this.getCanvasContext('chart-hist-downtime');
-            const binsDt = dataDt.bins;
-            if (ctxDt) {
+            const binsDt = dataDt?.bins || [];
+            if (ctxDt && binsDt.length > 0) {
                 this.charts.histDt = new Chart(ctxDt, {
                     type: 'bar',
                     data: {
-                        labels: binsDt.map(b => `${b.inicio.toFixed(2)} - ${b.fin.toFixed(2)}`),
+                        labels: binsDt.map(b => `${Number(b.inicio).toFixed(2)} - ${Number(b.fin).toFixed(2)}`),
                         datasets: [{
                             label: 'Downtime (Horas)',
                             data: binsDt.map(b => b.frecuencia),
@@ -1879,12 +1885,12 @@ function dashboard() {
 
             await this.esperarCanvasListo('chart-hist-uptime');
             const ctxUt = this.getCanvasContext('chart-hist-uptime');
-            const binsUt = dataUt.bins;
-            if (ctxUt) {
+            const binsUt = dataUt?.bins || [];
+            if (ctxUt && binsUt.length > 0) {
                 this.charts.histUt = new Chart(ctxUt, {
                     type: 'bar',
                     data: {
-                        labels: binsUt.map(b => `${b.inicio.toFixed(2)} - ${b.fin.toFixed(2)}`),
+                        labels: binsUt.map(b => `${Number(b.inicio).toFixed(2)} - ${Number(b.fin).toFixed(2)}`),
                         datasets: [{
                             label: 'Uptime (Horas)',
                             data: binsUt.map(b => b.frecuencia),
