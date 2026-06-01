@@ -38,6 +38,22 @@ function requireParams(array $nombres): array {
     return $valores;
 }
 
+function obtenerRangoFechasRequerido(): array {
+    $params = requireParams(['fechaIni', 'fechaFin']);
+
+    if (!validarFecha($params['fechaIni']) || !validarFecha($params['fechaFin'])) {
+        jsonError('Formato de fecha invalido. Usa YYYY-MM-DD');
+    }
+
+    return [$params['fechaIni'], $params['fechaFin']];
+}
+
+function agregarFiltroFecha(array &$condiciones, array &$valores, string $fechaIni, string $fechaFin): void {
+    $condiciones[] = 'Fecha BETWEEN :fechaIni AND :fechaFin';
+    $valores[':fechaIni'] = $fechaIni;
+    $valores[':fechaFin'] = $fechaFin;
+}
+
 /* == Opciones HTML para filtros ==
    Genera los select del panel sin mezclar esa lógica con los endpoints. */
 function obtenerOpcionesPlantas($pdo): string {

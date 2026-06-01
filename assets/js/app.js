@@ -16,7 +16,7 @@ function dashboard() {
           /* == Estado de navegación ==
               Guarda la vista activa y el paso que debe mostrarse. */
         paso: 0,
-        vistaActiva: null,
+        vistaActiva: Alpine.$persist(null).as('tm_vistaActiva'),
         mensajeVista: '',
 
         vistasDisponibles: [
@@ -36,21 +36,21 @@ function dashboard() {
                 id: 'tendencia',
                 titulo: 'Tendencia',
                 descripcion: 'Evolución mensual del código seleccionado.',
-                nota: 'Requiere seleccionar un código de error.',
+                nota: 'Requiere seleccionar un código de tiempo muerto.',
             },
             {
                 id: 'estadisticas',
                 titulo: 'Estadísticas',
                 descripcion: 'Histogramas de uptime y downtime del código.',
-                nota: 'Requiere seleccionar un código de error.',
+                nota: 'Requiere seleccionar un código de tiempo muerto.',
             },
         ],
         
                 /* == Filtros globales ==
                      Base común que alimenta todas las consultas y gráficos. */
-        filtros: {
-            fechaIni: '2025-01-01',
-            fechaFin: '2025-06-30',
+        filtros: Alpine.$persist ({
+                    fechaIni: '',
+                    fechaFin: '',
             planta: '',
             equipo: '',
             programado: '',
@@ -60,15 +60,17 @@ function dashboard() {
             descripcion: '',
             pesoHoras: 0.5,
             pesoEventos: 0.5,
-        },
+        }).as('tm_filtros'),
         seleccion: {
             planta: null,
             equipo: null,
             codigo: null,
             descripcion: null,
         },
+        chipsCodigosAbiertos: false,
                 /* == Datos de cada paso ==
                      Conserva lo que devuelve cada consulta para reutilizarlo en pantalla. */
+                opcionesEquipos: [],
         opcionesCodigos: [],
         datosRiesgo: [],
         datosEstadisticas: {
@@ -82,8 +84,8 @@ function dashboard() {
         modalExportar:{
             abierto: false,
             comunes: {
-                fechaIni: '2025-01-01',
-                fechaFin: '2025-06-30',
+                fechaIni: '',
+                fechaFin: '',
                 pesoHoras: 0.5,
                 pesoEventos: 0.5,
             },
@@ -127,10 +129,38 @@ function dashboard() {
         async init() {
             await this.esperarRender();
             this.reubicarModalExportar();
+            this.normalizarFechasIniciales();
             this.actualizarPesoEventos();
             // Carga las opciones dependientes para que el panel no arranque vacío.
-            this.cargarOpcionesEquipos();
-            this.cargarOpcionesCodigos();
+            await Promise.all([
+                this.cargarOpcionesEquipos(),
+                this.cargarOpcionesCodigos(),
+            ]);
+
+            if (this.vistaActiva) {
+                this.paso = this.pasoDesdeVista(this.vistaActiva);
+                await this.cargarVistaActual();
+            }
+        },
+
+        normalizarFechasIniciales() {
+            const fechasPorDefecto = new Set(['2025-01-01', '2025-06-30']);
+
+            if (fechasPorDefecto.has(this.filtros.fechaIni)) {
+                this.filtros.fechaIni = '';
+            }
+            if (fechasPorDefecto.has(this.filtros.fechaFin)) {
+                this.filtros.fechaFin = '';
+            }
+
+            if (this.modalExportar?.comunes) {
+                if (fechasPorDefecto.has(this.modalExportar.comunes.fechaIni)) {
+                    this.modalExportar.comunes.fechaIni = '';
+                }
+                if (fechasPorDefecto.has(this.modalExportar.comunes.fechaFin)) {
+                    this.modalExportar.comunes.fechaFin = '';
+                }
+            }
         },
 
         // Reubica el modal dentro del dashboard para que Alpine lo controle con el resto de la pantalla.
@@ -196,26 +226,210 @@ function dashboard() {
             return { codigo: '', descripcion: '' };
         },
 
+        formatearFechaGrafica(fecha) {
+            if (!fecha) return '';
+            const partes = String(fecha).split('-');
+            if (partes.length !== 3) return String(fecha);
+
+            const [anioTexto, mesTexto, diaTexto] = partes;
+            const fechaNormalizada = new Date(Number(anioTexto), Number(mesTexto) - 1, Number(diaTexto));
+            if (Number.isNaN(fechaNormalizada.getTime())) {
+                return String(fecha);
+            }
+
+            const dia = String(fechaNormalizada.getDate()).padStart(2, '0');
+            const mes = new Intl.DateTimeFormat('es-MX', { month: 'long' }).format(fechaNormalizada);
+            const anio = fechaNormalizada.getFullYear();
+
+            return `${dia} ${mes} ${anio}`;
+        },
+
+        obtenerFechaTituloGrafica() {
+            const fechaIni = this.formatearFechaGrafica(this.filtros.fechaIni);
+            const fechaFin = this.formatearFechaGrafica(this.filtros.fechaFin);
+
+            if (!fechaIni && !fechaFin) return '';
+            if (!fechaFin || fechaIni === fechaFin) return fechaIni || fechaFin;
+            return `${fechaIni} a ${fechaFin}`;
+        },
+
+        obtenerPlantaEquipoTitulo() {
+            const planta = this.normalizarTextoGrafica(this.filtros.planta);
+            const equipo = this.normalizarTextoGrafica(this.filtros.equipo);
+            return [planta, equipo].filter(Boolean).join(' ').trim();
+        },
+
+        obtenerCodigosTitulo() {
+            const codigos = this.obtenerCodigosDrilldownActivos();
+            return [...new Set(codigos.map(codigo => this.normalizarTextoGrafica(codigo)).filter(Boolean))];
+        },
+
+        construirTituloGrafica(vista, tituloBase) {
+            const partes = [];
+            const plantaEquipo = this.obtenerPlantaEquipoTitulo();
+            const codigos = vista === 'tendencia' || vista === 'estadisticas' ? this.obtenerCodigosTitulo() : [];
+            const fecha = this.obtenerFechaTituloGrafica();
+
+            if (plantaEquipo) {
+                partes.push(`${this.normalizarTextoGrafica(tituloBase)} ${plantaEquipo}`.trim());
+            } else {
+                partes.push(this.normalizarTextoGrafica(tituloBase));
+            }
+
+            if (vista === 'riesgo' || vista === 'tendencia' || vista === 'estadisticas') {
+                if (codigos.length > 0) {
+                    partes.push(codigos.join(', '));
+                }
+                if (fecha) {
+                    partes.push(fecha);
+                }
+                return partes.join(' / ');
+            }
+
+            return this.obtenerContextoGrafica({ incluirTm: true }) ? `${tituloBase} / ${this.obtenerContextoGrafica({ incluirTm: true })}` : tituloBase;
+        },
+
+        normalizarTextoGrafica(texto) {
+            return String(texto).replace(/\//g, ' ').replace(/\s+/g, ' ').trim();
+        },
+
+        etiquetaCodigoGrafica(codigo) {
+            return this.normalizarTextoGrafica(this.etiquetaCodigo(codigo));
+        },
+
+        obtenerContextoGrafica({ incluirTm = true } = {}) {
+            const partes = [];
+
+            if (this.filtros.planta) {
+                partes.push(this.normalizarTextoGrafica(this.filtros.planta));
+            }
+            if (this.filtros.equipo) {
+                const equipo = this.normalizarTextoGrafica(this.filtros.equipo);
+                if (partes.length > 0) {
+                    partes[partes.length - 1] = `${partes[partes.length - 1]} ${equipo}`.trim();
+                } else {
+                    partes.push(equipo);
+                }
+            }
+
+            if (incluirTm) {
+                const codigos = this.obtenerCodigosDrilldownActivos();
+                if (codigos.length > 0) {
+                    partes.push(codigos.map(codigo => this.etiquetaCodigoGrafica(codigo)).join(', '));
+                }
+            }
+
+            if (this.filtros.programado) {
+                partes.push(this.normalizarTextoGrafica(this.filtros.programado));
+            }
+
+            const fechaIni = this.formatearFechaGrafica(this.filtros.fechaIni);
+            const fechaFin = this.formatearFechaGrafica(this.filtros.fechaFin);
+            if (fechaIni || fechaFin) {
+                partes.push(`${fechaIni || 'sin inicio'} a ${fechaFin || 'sin fin'}`);
+            }
+
+            return partes.join(' / ');
+        },
+
+        tituloGrafica(vista, tituloBase, opciones = {}) {
+            if (vista === 'riesgo' || vista === 'tendencia' || vista === 'estadisticas') {
+                return this.construirTituloGrafica(vista, tituloBase);
+            }
+
+            const contexto = this.obtenerContextoGrafica({ incluirTm: opciones.incluirTm !== false });
+            return contexto ? `${tituloBase} / ${contexto}` : tituloBase;
+        },
+
+        tituloGraficaVisible(vista, tituloBase, opciones = {}) {
+            return this.tituloGrafica(vista, tituloBase, opciones);
+        },
+
+        tituloGraficaSolo(tituloBase) {
+            return tituloBase;
+        },
+
+        obtenerCodigosDrilldownActivos() {
+            const codigosChips = Array.isArray(this.filtros.codigos)
+                ? [...new Set(this.filtros.codigos)].filter(Boolean)
+                : [];
+
+            if (codigosChips.length > 0) {
+                return codigosChips;
+            }
+
+            const codigoActual = this.obtenerCodigoSeleccionado();
+            return codigoActual.codigo ? [codigoActual.codigo] : [];
+        },
+
+        sincronizarModalExportacionDrilldown() {
+            const codigos = this.obtenerCodigosDrilldownActivos();
+            const codigoPrincipal = codigos[0] || '';
+            const descripcionPrincipal = codigoPrincipal
+                ? (this.opcionesCodigos.find(item => item.Codigo === codigoPrincipal)?.Descripcion || '')
+                : '';
+
+            if (!this.modalExportar.abierto || !this.modalExportar.secciones) return;
+
+            this.modalExportar.secciones.riesgo.filtros.codigos = [...codigos];
+            this.modalExportar.secciones.riesgo.filtros.codigo = codigos.join(',');
+
+            this.modalExportar.secciones.estadisticas.filtros.codigos = [...codigos];
+            this.modalExportar.secciones.estadisticas.filtros.codigo = codigos.join(',');
+            this.modalExportar.secciones.estadisticas.filtros.descripcion = descripcionPrincipal;
+        },
+
+        obtenerMensajeFiltrosRequeridos(vista = this.vistaActiva) {
+            if (vista === 'ponderacion') {
+                return 'Selecciona una planta y un equipo para ver la gráfica.';
+            }
+            if (vista === 'riesgo') {
+                return 'Selecciona fecha inicio, fecha fin, planta y equipo para ver la grafica.';
+            }
+
+            return 'Debes seleccionar una planta, un equipo y un código de TM para mostrar la gráfica.';
+        },
+
+        filtrosValidosParaVista(vista = this.vistaActiva) {
+            if (vista === 'ponderacion') {
+                return Boolean(this.filtros.fechaIni && this.filtros.fechaFin);
+            }
+
+            if (vista === 'riesgo') {
+                return Boolean(this.filtros.fechaIni && this.filtros.fechaFin && this.filtros.planta && this.filtros.equipo);
+            }
+
+            if (vista === 'tendencia' || vista === 'estadisticas') {
+                return Boolean(this.filtros.fechaIni && this.filtros.fechaFin && this.filtros.planta && this.filtros.equipo && this.obtenerCodigoSeleccionado().codigo);
+            }
+
+            return true;
+        },
+
         // Selecciona el código de riesgo y salta a la vista de tendencia.
         seleccionarCodigoRiesgo(codigo){
-            const descripcion = this.opcionesCodigos.find(item => item.codigo === codigo)?.Descripcion || '';
+            const descripcion = this.opcionesCodigos.find(item => item.Codigo === codigo)?.Descripcion || '';
             this.filtros.codigos = [codigo];
             this.filtros.codigo = codigo ? `${codigo}|${descripcion}` : '';
             this.filtros.descripcion = descripcion;
             this.seleccion.codigo = codigo || null;
             this.seleccion.descripcion = descripcion || null;
+
+            if (this.modalExportar?.abierto) this.sincronizarModalExportacionDrilldown();
 
             this.seleccionarVista('tendencia');
         },
 
         // Selecciona el código para estadísticas y abre esa vista.
         seleccionarCodigoEstadisticas(codigo){
-            const descripcion = this.opcionesCodigos.find(item => item.codigo === codigo)?.Descripcion || '';
+            const descripcion = this.opcionesCodigos.find(item => item.Codigo === codigo)?.Descripcion || '';
             this.filtros.codigos = [codigo];
             this.filtros.codigo = codigo ? `${codigo}|${descripcion}` : '';
             this.filtros.descripcion = descripcion;
             this.seleccion.codigo = codigo || null;
             this.seleccion.descripcion = descripcion || null;
+
+            if (this.modalExportar?.abierto) this.sincronizarModalExportacionDrilldown();
 
             this.seleccionarVista('estadisticas');
         },
@@ -263,41 +477,27 @@ function dashboard() {
         sincronizarCodigoSeleccionado(codigo, descripcion) {
             this.filtros.codigo = codigo || '';
             this.filtros.descripcion = descripcion || '';
-
-            if (this.modalExportar.abierto && this.modalExportar.secciones?.estadisticas?.filtros) {
-                const codigoActual = this.obtenerCodigoSeleccionado();
-                this.modalExportar.secciones.estadisticas.filtros.codigo = codigoActual.codigo || '';
-            }
+            this.sincronizarModalExportacionDrilldown();
         },
 
         // Abre el modal de exportación con una copia de los filtros actuales.
-        abrirModalExportar(){
+        async abrirModalExportar(){
             this.modalExportar.secciones = this.crearFiltrosExportacionBase();
             this.modalExportar.comunes.fechaIni = this.filtros.fechaIni;
             this.modalExportar.comunes.fechaFin = this.filtros.fechaFin;
             this.modalExportar.comunes.pesoHoras = this.filtros.pesoHoras;
             this.modalExportar.comunes.pesoEventos = this.filtros.pesoEventos;
 
-            const codigosEstadisticas = Array.isArray(this.filtros.codigos)
-                ? [...new Set(this.filtros.codigos)].filter(Boolean)
-                : [];
-            
-            const codigosRiesgo = Array.isArray(this.filtros.codigosRiesgo)
-            ? [...new Set(this.filtros.codigosRiesgo)].filter(Boolean)
-            : [];
-
-            this.modalExportar.secciones.riesgo.filtros.codigos = [...codigosRiesgo];
-            this.modalExportar.secciones.riesgo.filtros.codigo = codigosRiesgo.join(',');
-            
-            this.modalExportar.secciones.estadisticas.filtros.codigos = [...codigosEstadisticas];
-            this.modalExportar.secciones.estadisticas.filtros.codigo = codigosEstadisticas.join(',');
-
             this.modalExportar.abierto = true;
-            this.cargarOpcionesExportacionSeccion('ponderacion');
-            this.cargarOpcionesExportacionSeccion('riesgo');
-            this.cargarOpcionesExportacionSeccion('estadisticas');
-            this.cargarOpcionesCodigosExportacion('riesgo');
-            this.cargarOpcionesCodigosExportacion('estadisticas');
+            this.sincronizarModalExportacionDrilldown();
+            await Promise.all([
+                this.cargarOpcionesExportacionSeccion('ponderacion'),
+                this.cargarOpcionesExportacionSeccion('riesgo'),
+                this.cargarOpcionesExportacionSeccion('estadisticas'),
+                this.cargarOpcionesCodigosExportacion('riesgo'),
+                this.cargarOpcionesCodigosExportacion('estadisticas'),
+            ]);
+            
         },
 
         // Cierra el modal de exportación sin tocar el estado del dashboard.
@@ -431,16 +631,17 @@ function dashboard() {
                 const filtros = this.obtenerFiltrosSeccionExportacion(claveSeccion);
                 const params = new URLSearchParams();
                 if (filtros.planta) params.set('planta', filtros.planta);
-                if (filtros.fechaIni) params.set('fechaIni', filtros.fechaIni);
                 if (filtros.fechaFin) params.set('fechaFin', filtros.fechaFin);
                 if (filtros.programado) params.set('programado', filtros.programado);
 
                 const res = await fetch(`api/opciones_equipos.php?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const equipos = await res.json();
+
                 if (!this.modalExportar.opciones[claveSeccion]) {
                     this.modalExportar.opciones[claveSeccion] = {};
                 }
+
                 this.modalExportar.opciones[claveSeccion].equipos = Array.isArray(equipos) ? equipos : [];
             } catch (err) {
                 console.error('Error cargando equipos para exportacion:', err);
@@ -453,20 +654,27 @@ function dashboard() {
         // Carga los códigos disponibles para una sección del modal.
         async cargarOpcionesCodigosExportacion(claveSeccion) {
             try {
-                const filtros = this.obtenerFiltrosSeccionExportacion(claveSeccion);
+                const filtros = this.modalExportar.secciones?.[claveSeccion]?.filtros;
+                if (!filtros) return;
+
+                const consulta = this.obtenerFiltrosSeccionExportacion(claveSeccion);
                 const params = new URLSearchParams();
-                if (filtros.planta) params.set('planta', filtros.planta);
-                if (filtros.equipo) params.set('equipo', filtros.equipo);
-                if (filtros.fechaIni) params.set('fechaIni', filtros.fechaIni);
-                if (filtros.fechaFin) params.set('fechaFin', filtros.fechaFin);
-                if (filtros.programado) params.set('programado', filtros.programado);
+
+                if (consulta.planta) params.set('planta', consulta.planta);
+                if (consulta.equipo) params.set('equipo', consulta.equipo);
+                if (consulta.fechaIni) params.set('fechaIni', consulta.fechaIni);
+                if (consulta.fechaFin) params.set('fechaFin', consulta.fechaFin);
+                if (consulta.programado) params.set('programado', consulta.programado);
 
                 const res = await fetch(`api/opciones_codigos.php?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
                 const lista = await res.json();
+
                 if (!this.modalExportar.opciones[claveSeccion]) {
                     this.modalExportar.opciones[claveSeccion] = {};
                 }
+
                 this.modalExportar.opciones[claveSeccion].codigos = Array.isArray(lista) ? lista : [];
             } catch (err) {
                 console.error('Error cargando codigos para exportacion:', err);
@@ -555,14 +763,13 @@ function dashboard() {
             }
         },
 
-
-
                 /* == Navegación entre vistas ==
                      Cambia la pantalla y dispara la consulta que corresponde a cada paso. */
         async seleccionarVista(vista) {
             this.vistaActiva = vista;
             this.paso = this.pasoDesdeVista(vista);
             this.mensajeVista = '';
+            await this.cargarOpcionesEquipos();
             await this.cargarVistaActual();
         },
 
@@ -570,8 +777,17 @@ function dashboard() {
         async cargarVistaActual() {
             if (!this.vistaActiva) return;
 
-            if ((this.vistaActiva === 'tendencia' || this.vistaActiva === 'estadisticas') && !this.obtenerCodigoSeleccionado().codigo) {
-                this.mensajeVista = 'Seleccione un código de error para generar esta gráfica.';
+            if (!this.filtrosValidosParaVista(this.vistaActiva)) {
+                this.mensajeVista = this.obtenerMensajeFiltrosRequeridos(this.vistaActiva);
+                if (this.vistaActiva === 'riesgo') {
+                    this.datosRiesgo = [];
+                }
+                if (this.vistaActiva === 'riesgo') {
+                    this.chipsCodigosAbiertos = true;
+                }
+                if (this.vistaActiva === 'tendencia' || this.vistaActiva === 'estadisticas') {
+                    this.datosEstadisticas = { downtime: { bins: [] }, uptime: { bins: [] } };
+                }
                 return;
             }
 
@@ -595,12 +811,18 @@ function dashboard() {
         async aplicarFiltros() {
             if (!this.vistaActiva) return;
 
-            this.mensajeVista = '';
-
-            if ((this.vistaActiva === 'tendencia' || this.vistaActiva === 'estadisticas') && !this.obtenerCodigoSeleccionado().codigo) {
-                this.mensajeVista = 'Seleccione un código de error para generar esta gráfica.';
+            if (!this.filtrosValidosParaVista(this.vistaActiva)) {
+                this.mensajeVista = this.obtenerMensajeFiltrosRequeridos(this.vistaActiva);
+                if (this.vistaActiva === 'riesgo') {
+                    this.datosRiesgo = [];
+                }
+                if (this.vistaActiva === 'tendencia' || this.vistaActiva === 'estadisticas') {
+                    this.datosEstadisticas = { downtime: { bins: [] }, uptime: { bins: [] } };
+                }
                 return;
             }
+
+            this.mensajeVista = '';
 
             await this.cargarVistaActual();
         },
@@ -610,11 +832,15 @@ function dashboard() {
             this.filtros.codigos = [];
             this.filtros.codigo = '';
             this.filtros.descripcion = '';
+            this.filtros.equipo = '';
+            this.seleccion.equipo = null;
+            this.seleccion.planta = this.filtros.planta || null;
             this.seleccion.codigo = null;
             this.seleccion.descripcion = null;
             // Vuelve a pedir equipos y códigos porque la planta cambia el universo de opciones disponibles.
             this.cargarOpcionesEquipos();
             this.cargarOpcionesCodigos();
+            if (this.modalExportar?.abierto) this.sincronizarModalExportacionDrilldown();
             this.aplicarFiltros();
         },
 
@@ -623,64 +849,128 @@ function dashboard() {
             this.filtros.codigos = [];
             this.filtros.codigo = '';
             this.filtros.descripcion = '';
+            this.seleccion.equipo = this.filtros.equipo || null;
             this.seleccion.codigo = null;
             this.seleccion.descripcion = null;
             // Vuelve a pedir códigos porque el equipo ya reduce el conjunto que tiene sentido mostrar.
             this.cargarOpcionesCodigos();
+            if (this.modalExportar?.abierto) this.sincronizarModalExportacionDrilldown();
             this.aplicarFiltros();
         },
 
         // Reaplica el filtro cuando cambia el estado de programado.
         onCambioProgramado() {
+            if (this.modalExportar?.abierto) this.sincronizarModalExportacionDrilldown();
             this.aplicarFiltros();
         },
 
                 /* == Gestión de códigos seleccionados ==
-                     Convierte el select en chips y deja un código principal usable por las gráficas. */
+                     Mantiene un único TM activo para las gráficas de tendencia y estadísticas. */
         agregarCodigoDesdeSelect(select) {
             const valor = select ? String(select.value || '').trim() : '';
             if (!valor) return;
 
-            if (!Array.isArray(this.filtros.codigos)) {
-                this.filtros.codigos = [];
-            }
-            if (valor === '__TODOS__') {
-                this.filtros.codigos = this.opcionesCodigos.map(item => item.Codigo).filter(Boolean);
-            } else if (!this.filtros.codigos.includes(valor)) {
-                this.filtros.codigos = [...this.filtros.codigos, valor];
-            }
+            const esRiesgo = this.vistaActiva === 'riesgo';
+            const opciones = Array.isArray(this.opcionesCodigos) ? this.opcionesCodigos : [];
 
-            const codigoPrincipal = this.filtros.codigos[0] || '';
-            const descripcion = this.opcionesCodigos.find(item => item.Codigo === (valor === '__TODOS__' ? codigoPrincipal : valor))?.Descripcion || '';
-            this.filtros.codigo = this.filtros.codigos.length > 0 ? `${this.filtros.codigos[0]}|${descripcion}` : '';
-            this.filtros.descripcion = descripcion;
-            this.seleccion.codigo = this.filtros.codigos[0] || null;
-            this.seleccion.descripcion = descripcion || null;
+            if (valor === '__TODOS__') {
+                const codigos = opciones.map(item => item.Codigo).filter(Boolean);
+                this.filtros.codigos = [...new Set(codigos)];
+                this.filtros.codigo = this.filtros.codigos.join(',');
+                this.filtros.descripcion = '';
+                this.seleccion.codigo = this.filtros.codigos[0] || null;
+                this.seleccion.descripcion = '';
+                this.chipsCodigosAbiertos = true;
+            } else if (esRiesgo) {
+                const codigo = valor;
+                const descripcion = opciones.find(item => item.Codigo === codigo)?.Descripcion || '';
+                const codigosActuales = Array.isArray(this.filtros.codigos) ? this.filtros.codigos : [];
+                if (!codigosActuales.includes(codigo)) {
+                    codigosActuales.push(codigo);
+                }
+                this.filtros.codigos = [...new Set(codigosActuales)];
+                this.filtros.codigo = this.filtros.codigos.join(',');
+                this.filtros.descripcion = '';
+                this.seleccion.codigo = this.filtros.codigos[0] || null;
+                this.seleccion.descripcion = descripcion || null;
+                this.chipsCodigosAbiertos = true;
+            } else {
+                const codigo = valor;
+                const descripcion = codigo ? (opciones.find(item => item.Codigo === codigo)?.Descripcion || '') : '';
+
+                this.filtros.codigos = codigo ? [codigo] : [];
+                this.filtros.codigo = codigo ? `${codigo}|${descripcion}` : '';
+                this.filtros.descripcion = descripcion;
+                this.seleccion.codigo = codigo || null;
+                this.seleccion.descripcion = descripcion || null;
+            }
             
             if (select) {
                 select.value = '';
             }
 
+            if (this.modalExportar?.abierto) this.sincronizarModalExportacionDrilldown();
+            if (esRiesgo) {
+                this.cargarRiesgo(false);
+                return;
+            }
             this.aplicarFiltros();
         },
 
+        limpiarDrilldown(){
+            this.filtros.codigos = [];
+            this.filtros.codigo = '';
+            this.filtros.descripcion = '';
+            this.seleccion.codigo = null;
+            this.seleccion.descripcion = null;
+            this.chipsCodigosAbiertos = false;
+            if (this.modalExportar?.abierto) this.sincronizarModalExportacionDrilldown();
+        },
+
+        async limpiarCodigosTM() {
+            this.limpiarDrilldown();
+            if (!this.vistaActiva) return;
+
+            this.mensajeVista = '';
+            if (this.vistaActiva === 'riesgo') {
+                this.filtros.codigos = [];
+                this.filtros.codigo = '';
+                this.filtros.descripcion = '';
+                this.seleccion.codigo = null;
+                this.seleccion.descripcion = null;
+                this.chipsCodigosAbiertos = false;
+                await this.cargarRiesgo(false);
+                return;
+            }
+
+            await this.aplicarFiltros();
+        },
+
+        async limpiarRiesgo() {
+            this.limpiarFiltros({ resetDrilldown: true });
+        },
+
         // Limpia filtros y opcionales dependientes sin perder el contexto del menú.
-        async limpiarFiltros(opciones = {}) {
-            this.filtros.fechaIni = '2025-01-01';
-            this.filtros.fechaFin = '2025-06-30';
+        async limpiarFiltros() {
+            this.filtros.fechaIni = '';
+            this.filtros.fechaFin = '';
             this.filtros.planta = '';
             this.filtros.equipo = '';
             this.filtros.programado = '';
-            this.filtros.codigos = [];
+            this.seleccion.planta = null;
+            this.seleccion.equipo = null;
+
+            this.limpiarDrilldown();
             this.filtros.codigosRiesgo = [];
-            this.filtros.codigo = '';
-            this.filtros.descripcion = '';
-            this.sincronizarCodigoSeleccionado('', '');
-            this.seleccion.codigo = null;
-            this.seleccion.descripcion = null;
+
             this.filtros.pesoHoras = 0.5;
             this.filtros.pesoEventos = 0.5;
             this.actualizarPesoEventos();
+
+            if (this.modalExportar?.comunes) {
+                this.modalExportar.comunes.fechaIni = '';
+                this.modalExportar.comunes.fechaFin = '';
+            }
 
             if (this.modalExportar?.secciones?.riesgo?.filtros){
                 this.modalExportar.secciones.riesgo.filtros.codigos = [];
@@ -691,9 +981,35 @@ function dashboard() {
                 this.modalExportar.secciones.estadisticas.filtros.codigo = '';
             }
 
-            if (this.vistaActiva && !opciones.saliendoDelMenu) {
-                await this.cargarVistaActual();
+            this.datosRiesgo = [];
+            this.datosEstadisticas = { downtime: { bins: [] }, uptime: { bins: [] } };
+
+            if (this.charts.riesgo) {
+                this.charts.riesgo.destroy();
+                this.charts.riesgo = null;
             }
+            if (this.charts.tendencia) {
+                this.charts.tendencia.destroy();
+                this.charts.tendencia = null;
+            }
+            if (this.charts.uptimeVsDowntime) {
+                this.charts.uptimeVsDowntime.destroy();
+                this.charts.uptimeVsDowntime = null;
+            }
+            if (this.charts.histDt) {
+                this.charts.histDt.destroy();
+                this.charts.histDt = null;
+            }
+            if (this.charts.histUt) {
+                this.charts.histUt.destroy();
+                this.charts.histUt = null;
+            }
+
+            if (this.vistaActiva) {
+                this.mensajeVista = this.obtenerMensajeFiltrosRequeridos(this.vistaActiva);
+            }
+
+            if (this.modalExportar?.abierto) this.sincronizarModalExportacionDrilldown();
         },
 
         // Vuelve al menú principal y deja la pantalla en estado inicial.
@@ -701,7 +1017,8 @@ function dashboard() {
             this.vistaActiva = null;
             this.paso = 0;
             this.mensajeVista = '';
-            await this.limpiarFiltros({ saliendoDelMenu: true });
+            this.limpiarFiltros();
+            this.limpiarDrilldown();
         },
 
                 /* == Utilidades de pesos y recálculo ==
@@ -729,6 +1046,8 @@ function dashboard() {
         // Recalcula la vista de ponderación cuando cambian los pesos.
         async aplicarPesos() {
             this.actualizarPesoEventos();
+
+            if (this.modalExportar?.abierto) this.sincronizarModalExportacionDrilldown();
 
             if (this.vistaActiva === 'ponderacion') {
                 await this.cargarPonderacion();
@@ -761,15 +1080,81 @@ function dashboard() {
             return canvas ? canvas.getContext('2d') : null;
         },
 
+        descargarGraficoConTitulo(grafico, nombreArchivo, titulo) {
+            if (!grafico || !grafico.canvas) return;
+
+            const ancho = grafico.canvas.width;
+            const alto = grafico.canvas.height;
+            const lienzo = document.createElement('canvas');
+            const contexto = lienzo.getContext('2d');
+            if (!contexto) return;
+
+            const margen = 32;
+            const fuenteTitulo = '700 22px Arial, sans-serif';
+            const alturaLinea = 28;
+            const anchoMaximo = Math.max(200, ancho - (margen * 2));
+
+            contexto.font = fuenteTitulo;
+            const palabras = String(titulo || '').split(/\s+/).filter(Boolean);
+            const lineas = [];
+            let lineaActual = '';
+
+            for (const palabra of palabras) {
+                const prueba = lineaActual ? `${lineaActual} ${palabra}` : palabra;
+                if (contexto.measureText(prueba).width > anchoMaximo && lineaActual) {
+                    lineas.push(lineaActual);
+                    lineaActual = palabra;
+                } else {
+                    lineaActual = prueba;
+                }
+            }
+
+            if (lineaActual) {
+                lineas.push(lineaActual);
+            }
+
+            const altoTitulo = Math.max(64, (lineas.length * alturaLinea) + margen);
+
+            lienzo.width = ancho;
+            lienzo.height = alto + altoTitulo;
+
+            contexto.fillStyle = '#ffffff';
+            contexto.fillRect(0, 0, lienzo.width, lienzo.height);
+
+            contexto.fillStyle = '#111827';
+            contexto.font = fuenteTitulo;
+            contexto.textAlign = 'center';
+            contexto.textBaseline = 'top';
+
+            let y = 18;
+            for (const linea of lineas) {
+                contexto.fillText(linea, ancho / 2, y);
+                y += alturaLinea;
+            }
+
+            contexto.drawImage(grafico.canvas, 0, altoTitulo, ancho, alto);
+
+            const enlace = document.createElement('a');
+            enlace.href = lienzo.toDataURL('image/png');
+            enlace.download = nombreArchivo;
+            enlace.click();
+        },
+
                 /* == Carga de datos y gráficos ==
                      Ejecuta consultas y dibuja las vistas que ve el usuario. */
         async cargarPonderacion() {
+            if (!this.filtros.fechaIni || !this.filtros.fechaFin) {
+                this.mensajeVista = 'Selecciona fecha inicio y fecha fin para cargar Ponderación.';
+                return;
+            }
+
             const params = new URLSearchParams({
                 fechaIni: this.filtros.fechaIni,
                 fechaFin: this.filtros.fechaFin,
                 pesoHoras: this.filtros.pesoHoras,
                 pesoEventos: this.filtros.pesoEventos,
             });
+
             if (this.filtros.planta) params.set('planta', this.filtros.planta);
             if (this.filtros.equipo) params.set('equipo', this.filtros.equipo);
             if (this.filtros.programado) params.set('programado', this.filtros.programado);
@@ -828,9 +1213,19 @@ function dashboard() {
                 const res = await fetch(`api/opciones_equipos.php?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const lista = await res.json();
-                const select = document.getElementById('select-equipo');
-                if (!select) return;
-                select.innerHTML = '<option value="">Todos</option>' + lista.map(e => `<option value="${e}">${e}</option>`).join('');
+                this.opcionesEquipos = Array.isArray(lista) ? lista.filter(Boolean) : [];
+
+                const current = this.filtros.equipo || '';
+                if (current) {
+                    if (this.opcionesEquipos.includes(current)) {
+                        this.seleccion.equipo = current;
+                    } else {
+                        this.filtros.equipo = '';
+                        this.seleccion.equipo = null;
+                    }
+                } else {
+                    this.seleccion.equipo = null;
+                }
             } catch (err) {
                 console.error('Error cargando equipos:', err);
             }
@@ -851,10 +1246,40 @@ function dashboard() {
                 const res = await fetch(`api/opciones_codigos.php?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const lista = await res.json();
-                this.opcionesCodigos = Array.isArray(lista) ? lista : [];
+                this.opcionesCodigos = this.normalizarOpcionesCodigos(lista);
             } catch (err) {
                 console.error('Error cargando códigos:', err);
             }
+        },
+
+        normalizarOpcionesCodigos(lista, incluirTodos = false, etiquetaTodos = 'Todos los códigos de TM') {
+            const result = [];
+            const vistos = new Set();
+
+            if (incluirTodos) {
+                result.push({ Codigo: '__TODOS__', Descripcion: etiquetaTodos });
+            }
+
+            for (const item of Array.isArray(lista) ? lista : []) {
+                const codigo = String(item?.Codigo ?? '').trim();
+                if (!codigo || vistos.has(codigo)) continue;
+                vistos.add(codigo);
+                result.push({
+                    Codigo: codigo,
+                    Descripcion: String(item?.Descripcion ?? '').trim(),
+                });
+            }
+
+            return result;
+        },
+
+        opcionesCodigosParaSelect(incluirTodos = false) {
+            return this.normalizarOpcionesCodigos(this.opcionesCodigos, incluirTodos);
+        },
+
+        opcionesCodigosParaExportacion(claveSeccion, incluirTodos = false) {
+            const lista = this.modalExportar?.opciones?.[claveSeccion]?.codigos || [];
+            return this.normalizarOpcionesCodigos(lista, incluirTodos, 'Todos los TM');
         },
 
         etiquetaCodigo(codigo) {
@@ -874,12 +1299,25 @@ function dashboard() {
             this.seleccion.codigo = codigoPrincipal || null;
             this.seleccion.descripcion = descripcionPrincipal || null;
 
+            if (this.filtros.codigos.length > 0) {
+                this.chipsCodigosAbiertos = true;
+            }
+
+            if (this.vistaActiva === 'riesgo') {
+                this.cargarRiesgo(false);
+                return;
+            }
+
             this.aplicarFiltros();
         },
 
         quitarCodigoSeleccionado(codigo) {
             this.filtros.codigos = (Array.isArray(this.filtros.codigos) ? this.filtros.codigos : []).filter(item => item !== codigo);
             this.onCambioCodigos();
+        },
+
+        toggleChipsCodigos() {
+            this.chipsCodigosAbiertos = !this.chipsCodigosAbiertos;
         },
 
         async dibujarUptimeVsDowntime(datos) {
@@ -962,11 +1400,12 @@ function dashboard() {
                     scales: {
                         x: {
                             stacked: true,
+                            title: { display: true, text: 'Mes' },
                         },
                         y: {
                             stacked: true,
                             beginAtZero: true,
-                            title: {display: true, text: 'Horas por mes'},
+                            title: { display: true, text: 'Horas por mes' },
                         },
                     },
                     plugins: {
@@ -976,7 +1415,7 @@ function dashboard() {
                             },
                         },
                         legend: {
-                            labels: {color: '#333'},
+                            labels: { color: '#333' },
                             onClick: (event, legendItem) => {
                                 if (!legendItem || legendItem.text === 'Uptime') return;
                                 this.seleccionarCodigoEstadisticas(legendItem.text);
@@ -996,10 +1435,8 @@ function dashboard() {
             const botonDescargaUptimeVsDowntime = document.getElementById('descargar-uptime-vs-downtime');
             if (botonDescargaUptimeVsDowntime) {
                 botonDescargaUptimeVsDowntime.onclick = () => {
-                    const link = document.createElement('a');
-                    link.href = this.charts.uptimeVsDowntime.toBase64Image();
-                    link.download = 'uptime_vs_downtime.png';
-                    link.click();
+                    const titulo = this.tituloGrafica('tendencia', 'Uptime vs downtime');
+                    this.descargarGraficoConTitulo(this.charts.uptimeVsDowntime, 'uptime_vs_downtime.png', titulo);
                 };
             }
         },
@@ -1041,10 +1478,8 @@ function dashboard() {
             const botonDescarga = document.getElementById("descargar-ponderacion");
             if(botonDescarga) {
                 botonDescarga.onclick = () => {
-                    const link = document.createElement("a");
-                    link.href = this.charts.ponderacion.toBase64Image();
-                    link.download = "grafico_ponderacion.png";
-                    link.click();
+                    const titulo = this.tituloGrafica('ponderacion', 'Top de equipos de tiempos muertos');
+                    this.descargarGraficoConTitulo(this.charts.ponderacion, 'grafico_ponderacion.png', titulo);
                 };
             }
         },
@@ -1054,6 +1489,10 @@ function dashboard() {
             this.vistaActiva = this.vistaDesdePaso(nuevoPaso);
             this.mensajeVista = '';
             await this.esperarRender();
+
+            if (nuevoPaso === 2) {
+                await this.cargarOpcionesEquipos();
+            }
 
             if (nuevoPaso === 2) {
                 await this.cargarRiesgo();
@@ -1071,7 +1510,13 @@ function dashboard() {
             await this.irPaso(paso);
         },
 
-        async cargarRiesgo() {
+        async cargarRiesgo(sincronizarDrilldown = true) {
+            if (!this.filtros.planta || !this.filtros.equipo) {
+                this.mensajeVista = 'En Riesgo debes seleccionar una planta y un equipo.';
+                this.datosRiesgo = [];
+                return;
+            }
+
             const params = new URLSearchParams({
                 fechaIni: this.filtros.fechaIni,
                 fechaFin: this.filtros.fechaFin,
@@ -1098,14 +1543,16 @@ function dashboard() {
                 this.datosRiesgo = lista;
 
                 const codigosDelDrillDown = [...new Set(lista.map(fila => fila.Codigo).filter(Boolean))];
-                this.filtros.codigos = codigosDelDrillDown;
 
-                const primero = codigosDelDrillDown[0] || '';
-                const descripcion = primero ? (this.opcionesCodigos.find(item => item.Codigo === primero)?.Descripcion || '') : '';
-                this.filtros.codigo = primero ? `${primero}|${descripcion}` : '';
-                this.filtros.descripcion = descripcion;
-                this.seleccion.codigo = primero || null;
-                this.seleccion.descripcion = descripcion || null;
+                if (sincronizarDrilldown) {
+                    this.filtros.codigos = [...codigosDelDrillDown];
+                    const primero = this.filtros.codigos[0] || '';
+                    const descripcion = primero ? (this.opcionesCodigos.find(item => item.Codigo === primero)?.Descripcion || '') : '';
+                    this.filtros.codigo = primero ? `${primero}|${descripcion}` : '';
+                    this.filtros.descripcion = descripcion;
+                    this.seleccion.codigo = primero || null;
+                    this.seleccion.descripcion = descripcion || null;
+                }
 
                 await this.dibujarRiesgo(lista);
             } catch (err) {
@@ -1187,7 +1634,7 @@ function dashboard() {
                 plugins: [fondoRiesgo],
                 data: {
                     datasets: [{
-                        label: 'Códigos de Falla',
+                        label: 'TM',
                         data: datos.map(d => ({
                             x: parseFloat(d.TotalHoras),
                             y: parseInt(d.TotalEventos),
@@ -1208,7 +1655,7 @@ function dashboard() {
                     animation: false,
                     scales: {
                         x: {
-                            title: {display: true, text: 'Horas de Downtime', color: '#333'},
+                            title: {display: true, text: 'Horas de downtime', color: '#333'},
                             ticks: {color: '#333'},
                         },
                         y: {
@@ -1237,10 +1684,8 @@ function dashboard() {
             const botonDescarga = document.getElementById('descargar-riesgo');
             if (botonDescarga) {
                 botonDescarga.onclick = () => {
-                    const link = document.createElement('a');
-                    link.href = this.charts.riesgo.toBase64Image();
-                    link.download = 'grafico_riesgo.png';
-                    link.click();
+                    const titulo = this.tituloGrafica('riesgo', 'Riesgo', { incluirTm: false });
+                    this.descargarGraficoConTitulo(this.charts.riesgo, 'grafico_riesgo.png', titulo);
                 };
             }
         },
@@ -1248,7 +1693,7 @@ function dashboard() {
         async cargarTendencia() {
             const codigoActual = this.obtenerCodigoSeleccionado();
             if (!codigoActual.codigo) {
-                this.mensajeVista = 'Seleccione un código de error para generar esta gráfica.';
+                this.mensajeVista = 'Selecciona un código de TM para generar esta gráfica.';
                 return;
             }
 
@@ -1285,7 +1730,7 @@ function dashboard() {
         async cargarUptimeVsDowntime() {
             const codigoActual = this.obtenerCodigoSeleccionado();
             if (!codigoActual.codigo) {
-                this.mensajeVista = 'Seleccione un código de error para generar esta gráfica.';
+                this.mensajeVista = 'Selecciona un código de TM para generar esta gráfica.';
                 return;
             }
 
@@ -1343,9 +1788,12 @@ function dashboard() {
                     responsive: true,
                     animation: false,
                     scales: {
+                        x: {
+                            title: {display: true, text: 'Mes'},
+                        },
                         y: {
                             beginAtZero: true,
-                            title: {display: true, text: 'Horas'},
+                            title: {display: true, text: 'Horas de downtime'},
                         },
                     },
                 },
@@ -1354,10 +1802,8 @@ function dashboard() {
             const botonDescarga = document.getElementById('descargar-tendencia');
             if (botonDescarga) {
                 botonDescarga.onclick = () => {
-                    const link = document.createElement('a');
-                    link.href = this.charts.tendencia.toBase64Image();
-                    link.download = 'grafico_tendencia.png';
-                    link.click();
+                    const titulo = this.tituloGrafica('tendencia', 'Tendencia');
+                    this.descargarGraficoConTitulo(this.charts.tendencia, 'grafico_tendencia.png', titulo);
                 };
             }
         },
@@ -1366,7 +1812,7 @@ function dashboard() {
         async cargarEstadisticas() {
             const codigoActual = this.obtenerCodigoSeleccionado();
             if (!codigoActual.codigo) {
-                this.mensajeVista = 'Seleccione un código de error para generar esta gráfica.';
+                this.mensajeVista = 'Selecciona un código de TM para generar esta gráfica.';
                 return;
             }
 
@@ -1428,19 +1874,6 @@ function dashboard() {
                     },
                 });
             }
-            const botonDescargaUptime = document.getElementById('descargar-uptime');
-            if (botonDescargaUptime) {
-                botonDescargaUptime.onclick = () => {
-                    const fuente = this.charts.histUt;
-                    if (!fuente) return;
-
-                    const link = document.createElement('a');
-                    link.href = fuente.toBase64Image();
-                    link.download = 'distribucion_uptime.png';
-                    link.click();
-                }
-            }
-
             // Completa la vista con uptime para que la distribución quede cerrada en una sola lectura.
             if (this.charts.histUt) this.charts.histUt.destroy();
 
@@ -1468,15 +1901,21 @@ function dashboard() {
                 });
             }
 
-            const botonDescarga = document.getElementById('descargar-estadisticas');
-            if (botonDescarga) {
-                botonDescarga.onclick = () => {
-                    const link = document.createElement('a');
-                    const fuente = this.charts.histDt || this.charts.histUt;
-                    if (!fuente) return;
-                    link.href = fuente.toBase64Image();
-                    link.download = 'estadisticas.png';
-                    link.click();
+            const botonDescargaDowntime = document.getElementById('descargar-estadisticas-downtime');
+            if (botonDescargaDowntime) {
+                botonDescargaDowntime.onclick = () => {
+                    if (!this.charts.histDt) return;
+                    const titulo = this.tituloGrafica('estadisticas', 'Downtime');
+                    this.descargarGraficoConTitulo(this.charts.histDt, 'estadisticas_downtime.png', titulo);
+                };
+            }
+
+            const botonDescargaUptime = document.getElementById('descargar-estadisticas-uptime');
+            if (botonDescargaUptime) {
+                botonDescargaUptime.onclick = () => {
+                    if (!this.charts.histUt) return;
+                    const titulo = this.tituloGrafica('estadisticas', 'Uptime');
+                    this.descargarGraficoConTitulo(this.charts.histUt, 'estadisticas_uptime.png', titulo);
                 };
             }
         },

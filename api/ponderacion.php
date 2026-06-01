@@ -5,8 +5,10 @@ require __DIR__ . '/../includes/stats.php';
 
 try {
     // Validar parámetros
-    $params = requireParams(['fechaIni', 'fechaFin', 'pesoHoras', 'pesoEventos']);
-    if (!validarFecha($params['fechaIni']) || !validarFecha($params['fechaFin'])) {
+    $params = requireParams(['pesoHoras', 'pesoEventos']);
+    [$fechaIni, $fechaFin] = obtenerRangoFechasRequerido();
+
+    if (($fechaIni !== '' || $fechaFin !== '') && (!validarFecha($fechaIni) || !validarFecha($fechaFin))) {
         jsonError('Formato de fecha invalido. Usa YYYY-MM-DD.');
     }
 
@@ -19,11 +21,9 @@ try {
 
     $pdo = getDB();
 
-    $condiciones = ["Fecha BETWEEN :fechaIni AND :fechaFin"];
-    $valores = [
-        ':fechaIni' => $params['fechaIni'],
-        ':fechaFin' => $params['fechaFin'],
-    ];
+    $condiciones = [];
+    $valores = [];
+    agregarFiltroFecha($condiciones, $valores, $fechaIni, $fechaFin);
 
     $planta = trim((string)(getParam('planta', '')));
     $equipo = trim((string)(getParam('equipo', '')));
@@ -42,6 +42,10 @@ try {
     if ($programado !== '') {
         $condiciones[] = 'Programado = :programado';
         $valores[':programado'] = $programado;
+    }
+
+    if (count($condiciones) === 0) {
+        $condiciones[] = '1 = 1';
     }
 
     $sql = "
