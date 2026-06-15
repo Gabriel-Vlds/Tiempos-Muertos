@@ -90,42 +90,26 @@ CREATE TABLE tm_uptime (
 
 ## Uso de la Aplicación
 
-### Paso 1: Seleccionar Equipos
-1. Ajusta el rango de fechas con los inputs de "Fecha inicio" y "Fecha fin"
-2. Modifica los pesos para horas y eventos según necesites
-3. Presiona "Aplicar" para recalcular el ranking
-4. Haz clic en una barra del gráfico para seleccionar un equipo
+### Flujo de Trabajo (Drill-down)
 
-### Paso 2: Analizar Códigos de Falla
-1. Se muestra un gráfico de dispersión de códigos
-2. El eje X representa horas de inactividad
-3. El eje Y representa cantidad de eventos
-4. Haz clic en un punto para seleccionar un código
+La aplicación está diseñada para profundizar en los datos de lo general a lo particular:
 
-### Paso 3: Ver Tendencias
-1. Se muestran dos gráficos:
-   - Tendencia mensual del código seleccionado
-   - Comparación apilada de uptime vs downtime
-2. Útil para identificar si el problema está mejorando o empeorando
+1. **Nivel Planta/Equipo:** En la vista de **Ponderación**, identifica qué máquinas fallan más. Al hacer clic en una barra, el sistema bloquea los filtros de esa Planta/Equipo y te lleva al siguiente nivel.
+2. **Nivel Código de Falla:** En la vista de **Riesgo**, verás todos los tipos de problemas de ese equipo. Al hacer clic en un punto de la gráfica, seleccionas ese código específico de Tiempo Muerto (TM).
+3. **Nivel Analítico:** Con un código seleccionado, las vistas de **Tendencia** y **Estadísticas** se activan para mostrar el comportamiento histórico y estadístico de ese problema puntual.
 
-### Paso 4: Estadísticas Detalladas
-1. Se muestran histogramas de distribución
-2. Tablas con densidad de probabilidad
-3. Útil para análisis estadístico y predicción
+### Peticiones y Manejo de Datos
 
-### Exportar datos y descargar distribuciones
+- **Carga de Datos:** Todas las gráficas se alimentan de peticiones `GET` asíncronas. Puedes ver estas peticiones en la pestaña "Network" (Red) de las herramientas de desarrollo del navegador.
+- **Normalización de Pesos:** El sistema utiliza un mecanismo de espejo para los pesos. Si aumentas el Peso de Horas, el Peso de Eventos disminuye automáticamente para que la suma siempre sea exactamente 1.0. Esto garantiza que el ranking de ponderación sea matemáticamente consistente.
+- **Exportación de Reportes:** El botón "Exportar CSV" abre un modal que permite configurar qué secciones incluir en el reporte final. El sistema enviará un objeto JSON (Payload) al servidor, el cual procesará todas las consultas en una sola pasada para generar el archivo descargable.
 
-- Abrir el modal de exportación desde la vista que desees (por ejemplo, en Estadísticas o Riesgo).
-- En las secciones `riesgo` y `estadisticas` puedes seleccionar uno o varios códigos; los códigos seleccionados aparecen como "chips" en la columna derecha del modal.
-- Los pesos (`pesoHoras` y `pesoEventos`) están en los filtros comunes del modal y se normalizan automáticamente para sumar 1.
-- Al exportar, el backend genera una sección separada en el CSV por cada código seleccionado. El CSV usa `;` como separador para facilitar la apertura en Excel.
- - Al exportar, el backend genera una sección separada en el CSV por cada código seleccionado. El CSV usa `;` como separador para facilitar la apertura en Excel.
- - Notas y ajustes sobre el CSV:
-     - El exportador escribe un BOM UTF-8 al inicio para mejorar la detección de caracteres por Excel (ver `api/exportar_excel.php` línea 17).
-     - Para que Excel en configuración regional española interprete correctamente los números, el sistema formatea decimales usando coma. La función responsable es `formatearDecimalCsv()` en `api/exportar_excel.php` (línea 103).
-     - Los campos `TotalHoras` y `Ponderacion` en la sección `Ponderacion`, y `TotalHoras` en la sección `Riesgo`, se formatean con esa función (ver `api/exportar_excel.php` alrededor de las líneas 209 y 253).
-     - Si por alguna razón deseas exportar con punto decimal o sin formateo, edita `formatearDecimalCsv()` (línea 103) y prueba la descarga en tu Excel local.
-- Para descargar la imagen del histograma de Uptime (si está disponible), usa el botón "Descargar Uptime" en la vista de Estadísticas. Si la descarga no funciona, verifica que el gráfico exista y que la instancia Chart.js esté registrada como `histUt`.
+### Notas sobre el Formato de Exportación
+
+Para garantizar la compatibilidad con Microsoft Excel en español:
+- Los números decimales usan la **coma** como separador.
+- El archivo incluye un **BOM UTF-8**, lo que evita que los acentos y nombres de plantas se visualicen con caracteres extraños.
+- El delimitador de columnas es el punto y coma (`;`).
 
 ### Requisitos adicionales
 
@@ -179,5 +163,3 @@ Luego edita archivos y recarga el navegador.
 - `includes/config.php`: Configuración (no versionado)
 - `includes/db.php`: Conexión a base de datos
 - `includes/helpers.php`: Funciones auxiliares
-
-

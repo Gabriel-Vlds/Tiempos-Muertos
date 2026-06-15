@@ -5,16 +5,10 @@ require __DIR__ . '/../includes/stats.php';
 
 try {
 	[$fechaIni, $fechaFin] = obtenerRangoFechasRequerido();
+	$pdo = getDB();
 	$condiciones = [];
 	$valores = [];
 	agregarFiltroFecha($condiciones, $valores, $fechaIni, $fechaFin);
-
-
-	$condiciones = ['Fecha BETWEEN :fechaIni AND :fechaFin'];
-	$valores = [
-		':fechaIni' => $params['fechaIni'],
-		':fechaFin' => $params['fechaFin'],
-	];
 
 	$codigo = trim((string)(getParam('codigo', '')));
 
@@ -39,19 +33,23 @@ try {
 
 	if ($codigo !== '') {
 		if (strpos($codigo, ',') !== false) {
-			$items = array_filter(array_map('trim', explode(',', $codigo)));
+			$rawItems = array_filter(array_map('trim', explode(',', $codigo)));
 			$placeholders = [];
-			foreach ($items as $i => $it) {
+			foreach ($rawItems as $i => $it) {
+				$p = strpos($it, '|');
+				$cleanIt = ($p !== false) ? substr($it, 0, $p) : $it;
 				$ph = ':codigo_' . $i;
 				$placeholders[] = $ph;
-				$valores[$ph] = $it;
+				$valores[$ph] = $cleanIt;
 			}
 			if (count($placeholders) > 0) {
 				$condiciones[] = 'Codigo IN (' . implode(',', $placeholders) . ')';
 			}
 		} else {
+			$p = strpos($codigo, '|');
+			$cleanCodigo = ($p !== false) ? substr($codigo, 0, $p) : $codigo;
 			$condiciones[] = 'Codigo = :codigo';
-			$valores[':codigo'] = $codigo;
+			$valores[':codigo'] = $cleanCodigo;
 		}
 	}
 
@@ -65,7 +63,7 @@ try {
 	$stmt = $pdo->prepare($sql);
 	$stmt->execute($valores);
 
-	$valores = array_map(fn($row) => (float)$row['Uptime'], $stmt->fetchAll());
+	$valores = array_map(fn($row) => (float)$row['Uptime'], $stmt->fetchAll(PDO::FETCH_ASSOC));
 
 	$histograma = calcularHistograma($valores);
 	jsonResponse($histograma);
