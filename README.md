@@ -9,53 +9,53 @@ La aplicación funciona como un panel de análisis con navegación progresiva: c
 ### Flujo Principal
 
 1. **Ponderación de Equipos** (Paso 1)
-   - Muestra un ranking de los 20 equipos con mayor impacto
-   - Calcula el impacto combinando horas de inactividad y número de eventos
-   - Permite ajustar los pesos de estos dos factores en tiempo real
-   - Filtros por rango de fechas
+   - Genera un ranking de los 20 equipos con mayor criticidad.
+   - El sistema combina matemáticamente la duración de las fallas (Horas) y la frecuencia (Eventos).
+   - El usuario puede ajustar la relevancia de cada factor mediante un sistema de pesos decimales que siempre suman 1 (100%).
 
 2. **Riesgo por Código de Falla** (Paso 2)
-   - Al seleccionar un equipo, se muestran sus códigos de falla
-   - Gráfico de dispersión: eje X = horas de inactividad, eje Y = número de eventos
-   - Identifica qué códigos de falla son más críticos
+   - Muestra la dispersión de los tipos de falla (códigos TM) de un equipo.
+   - Utiliza un plano cartesiano donde el eje horizontal es el tiempo perdido y el vertical es la cantidad de incidencias.
+   - Los cuadrantes superiores derechos indican las fallas que requieren atención inmediata.
 
 3. **Tendencia y Comparación** (Paso 3)
-   - Gráfico de tendencia mensual del código seleccionado
-   - Gráfico apilado de downtime vs uptime por mes
-   - Permite ver si el problema está mejorando o empeorando
+   - Analiza la evolución temporal de un problema específico.
+   - Compara el tiempo operativo (Uptime) contra el tiempo de falla (Downtime) de forma apilada.
+   - Ayuda a identificar patrones estacionales o degradación de equipos.
 
 4. **Estadísticas Detalladas** (Paso 4)
-   - Histogramas de distribución de downtime y uptime
-   - Tablas con densidad de probabilidad acumulada
-   - Útil para análisis estadístico y predicción
+   - Descompone la duración de los eventos en rangos de frecuencia (Histogramas).
+   - Calcula la probabilidad acumulada para entender el comportamiento típico de una falla.
+   - Permite predecir la duración probable de un evento futuro basado en datos históricos.
 
-### Arquitectura Técnica
+### Arquitectura 
 
-**Frontend:**
-- HTML5 con Alpine.js para estado reactivo
-- Chart.js para gráficos interactivos
-- CSS personalizado sin frameworks externos
-- SPA (Single Page Application) sin proceso de compilación
+La aplicación sigue un modelo de **Aplicación de una sola página (SPA)**, donde la interfaz no se recarga, sino que actualiza sus componentes dinámicamente.
 
-**Backend:**
-- PHP 8.x con POO y manejo de errores
-- MySQL con PDO para consultas seguras
-- Endpoints RESTful devolviendo JSON
-- Validación de parámetros en todos los endpoints
+- **Capa de Interfaz (Frontend):** Gestionada por **Alpine.js**. Este framework mantiene un objeto de estado global (`dashboard()`) que sincroniza los filtros seleccionados con la interfaz. Cuando un filtro cambia, se dispara una petición asíncrona a la API.
+- **Capa de Datos (API):** Escrita en PHP. Cada archivo en la carpeta `/api` actúa como un punto de acceso (endpoint) especializado. No contienen lógica de visualización, solo procesan datos y responden en formato **JSON**.
+- **Capa de Lógica (Includes):**
+    - `db.php`: Centraliza la conexión mediante **PDO**, utilizando sentencias preparadas para evitar ataques de inyección SQL.
+    - `helpers.php`: Contiene funciones de utilidad para validar fechas, normalizar textos y estandarizar las respuestas del servidor.
+    - `stats.php`: Contiene el motor matemático para el cálculo de ponderaciones e histogramas.
 
-**Base de Datos:**
-- Tabla principal: `tm_uptime`
-- Contiene registros de cada evento de inactividad
-- Campos: fecha, planta, equipo, código de falla, horas, uptime, etc.
-- Particionada por planta para optimizar consultas
+### Comunicación entre Componentes
+
+El flujo de una petición sigue este camino:
+1. El usuario interactúa con un filtro en `index.php`.
+2. `app.js` detecta el cambio, recolecta los valores y construye una URL con parámetros (Query String).
+3. Se ejecuta una función `fetch()` hacia un endpoint de `/api`.
+4. El backend valida los permisos y parámetros mediante `helpers.php`, consulta la base de datos y procesa los resultados con `stats.php`.
+5. El servidor responde con un objeto JSON.
+6. `app.js` recibe el JSON, actualiza el estado interno y ordena a **Chart.js** redibujar los gráficos con la nueva información.
 
 ## Stack Técnico
 
-- **Servidor**: PHP 8.x + Apache/servidor web
-- **Base de Datos**: MySQL 8.x
-- **Frontend**: HTML5, CSS3, JavaScript (ES6+)
-- **Librerías Frontend**: Alpine.js 3.x, Chart.js 4.x
-- **Persistencia**: PDO (PHP Data Objects)
+- **Lenguaje de Servidor:** PHP 8.x.
+- **Base de Datos:** MySQL / MariaDB.
+- **Reactividad:** Alpine.js (Framework ligero para manejo de estado).
+- **Visualización:** Chart.js (Motor de renderizado de gráficos en Canvas).
+- **Persistencia de Sesión:** `Alpine.$persist` guarda los filtros en el almacenamiento local del navegador (LocalStorage), permitiendo que el usuario retome su análisis tras cerrar la pestaña.
 
 ## Estructura del Proyecto
 
@@ -64,7 +64,6 @@ tiempos_muertos/
 ├── index.php               Página principal de la aplicación
 ├── README.md              Documentación del proyecto
 ├── QUICKSTART.md          Guía de inicio rápido
-├── SECURITY_AUDIT.md      Análisis de seguridad y código muerto
 ├── api/
 │   ├── ponderacion.php    Ranking de equipos por riesgo
 │   ├── riesgo.php         Códigos de falla por equipo
@@ -234,7 +233,7 @@ Los endpoints `tendencia.php` y `uptime_vs_downtime.php` estaban filtrando por a
 - La base de datos debe estar configurada en `includes/config.php`
 - Todos los endpoints manejan errores y devuelven mensajes JSON consistentes
 
-## Actualizaciones recientes (2026-05-22)
+## Actualizaciones recientes 
 
 Se hicieron varias mejoras en la interfaz de exportación y en la generación de CSV para facilitar el análisis y la compatibilidad con Excel:
 
@@ -250,8 +249,7 @@ Se hicieron varias mejoras en la interfaz de exportación y en la generación de
 
 ## Notas para desarrolladores
 
-- Estado y limpieza: al volver al menú principal se debe limpiar también el estado local del modal (`modalExportar.secciones.*`) para evitar que las "chips" queden persistentes entre aperturas. Revisar la función `limpiarFiltros()` en `assets/js/app.js`.
-- Chart.js: los histogramas de uptime y downtime se guardan en `this.charts.histUt` y `this.charts.histDt` respectivamente; usar exactamente esos nombres cuando se invoque `toBase64Image()` (sensible a mayúsculas/minúsculas).
+- Estado y limpieza: al volver al menú principal se debe limpiar también el estado local del modal (`modalExportar.secciones.*`) para evitar que las "chips" queden persistentes entre aperturas. Revisar la función `limpi arFiltros()` en `assets/js/app.js`.
+- Chart.js: los histogramas de uptime y downtime se guardan en `this.charts.histUt` y `this.charts.histDt` respectivamente; usar exactamente esos nombres cuando se invoque `toBase64Image()` (caps-sensitive).
 - Endpoint de exportación: `api/exportar_excel.php` acepta las mismas filtros que los endpoints JSON correspondientes. Cuando se pase una lista de códigos debe aceptarse como cadena separada por comas (por ejemplo `codigo=D202,D203`).
 - Requisitos: PHP 8.x es requerido para ejecutar correctamente los endpoints y la generación de CSV.
-

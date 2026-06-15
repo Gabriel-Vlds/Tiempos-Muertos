@@ -76,6 +76,70 @@ $pdo = getDB();
                         </template>
                     </div>
                 </section>
+                <div
+                    class="modal-estadisticas"
+                    x-show="modalEstadisticas.abierto"
+                    x-cloak
+                    @keydown.escape.window="cerrarModalEstadisticas()">
+
+                    <div class="modal-estadisticas__overlay" @click="cerrarModalEstadisticas()"></div>
+
+                    <div class="modal-estadisticas__contenido">
+                        <div class="modal-estadisticas__encabezado">
+                            <h3 x-text="`Estadísticas - ${modalEstadisticas.tipo === 'uptime' ? 'Uptime' : 'Downtime'}`"></h3>
+                            <button type="button" class="modal-estadisticas__cerrar" @click="cerrarModalEstadisticas()">x</button>
+                        </div>
+
+                        <div class="modal-estadisticas__body">
+                            <div class="seccion-grafica__encabezado seccion-grafica__encabezado--modal">
+                                <h2 x-text="tituloGraficaVisible('estadisticas', modalEstadisticas.tipo === 'uptime' ? 'Uptime' : 'Downtime')"></h2>
+                                <button type="button" id="descargar-estadisticas-modal" class="boton-descarga-modal">Descargar gráfica</button>
+                            </div>
+
+                            <div class="modal-estadisticas__grafica">
+                                <canvas id="chart-hist-estadisticas-modal"></canvas>
+                            </div>
+
+                            <div class="tabla-estadisticas"
+                                x-show="modalEstadisticas.tipo === 'downtime'
+                                    ? (datosEstadisticas.downtime && datosEstadisticas.downtime.bins && datosEstadisticas.downtime.bins.length)
+                                    : (datosEstadisticas.uptime && datosEstadisticas.uptime.bins && datosEstadisticas.uptime.bins.length)">
+                                <h3 x-text="modalEstadisticas.tipo === 'uptime' ? 'Tabla de intervalos (Uptime)' : 'Tabla de intervalos (Downtime)'"></h3>
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>Intervalo</th>
+                                            <th>Inicio</th>
+                                            <th>Fin</th>
+                                            <th>Frecuencia</th>
+                                            <th>Densidad</th>
+                                            <th>Densidad acumulada</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <template x-for="(bin, idx) in (modalEstadisticas.tipo === 'uptime' ? (datosEstadisticas.uptime?.bins || []) : (datosEstadisticas.downtime?.bins || []))" :key="`modal-${idx}`">
+                                            <tr>
+                                                <td x-text="`${Number(bin.inicio).toFixed(2)} - ${Number(bin.fin).toFixed(2)}`"></td>
+                                                <td x-text="Number(bin.inicio).toFixed(2)"></td>
+                                                <td x-text="Number(bin.fin).toFixed(2)"></td>
+                                                <td x-text="Number(bin.frecuencia || 0)"></td>
+                                                <td x-text="Number(bin.densidad || 0).toFixed(4)"></td>
+                                                <td x-text="Number(bin.densidadAcumulada || 0).toFixed(4)"></td>
+                                            </tr>
+                                        </template>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <p class="tabla-estadisticas__vacia"
+                                x-show="modalEstadisticas.tipo === 'downtime'
+                                    ? (datosEstadisticas.downtime && (!datosEstadisticas.downtime.bins || datosEstadisticas.downtime.bins.length === 0))
+                                    : (datosEstadisticas.uptime && (!datosEstadisticas.uptime.bins || datosEstadisticas.uptime.bins.length === 0))">
+                                No hay datos para el rango de fechas seleccionado.
+                            </p>
+                        </div>
+                    </div>
+                </div>
 
                 <section class="mensaje-vista" x-show="mensajeVista" x-cloak>
                     <p x-text="mensajeVista"></p>
@@ -84,7 +148,7 @@ $pdo = getDB();
                 <section class="seccion-grafica" x-show="vistaActiva === 'ponderacion'" x-cloak>
                     <div class="seccion-grafica__encabezado">
                         <h2 x-text="tituloGraficaVisible('ponderacion', 'Ponderación')"></h2>
-                        <button type="button" id="descargar-ponderacion" class="boton-secundario">Descargar gráfica</button>
+                        <button type="button" id="descargar-ponderacion" class="boton-secundario boton-descarga">Descargar gráfica</button>
                     </div>
                     <canvas id="chart-ponderacion"></canvas>
                 </section>
@@ -92,7 +156,7 @@ $pdo = getDB();
                 <section class="seccion-grafica" x-show="vistaActiva === 'riesgo'" x-cloak>
                     <div class="seccion-grafica__encabezado">
                         <h2 x-text="tituloGraficaVisible('riesgo', 'Riesgo', { incluirTm: false })"></h2>
-                        <button type="button" id="descargar-riesgo" class="boton-secundario">Descargar gráfica</button>
+                        <button type="button" id="descargar-riesgo" class="boton-secundario boton-descarga">Descargar gráfica</button>
                     </div>
                     <canvas id="chart-riesgo"></canvas>
                 </section>
@@ -100,29 +164,52 @@ $pdo = getDB();
                 <section class="seccion-grafica" x-show="vistaActiva === 'tendencia'" x-cloak>
                     <div class="seccion-grafica__encabezado">
                         <h2 x-text="tituloGraficaVisible('tendencia', 'Tendencia')"></h2>
-                        <button type="button" id="descargar-tendencia" class="boton-secundario">Descargar gráfica</button>
+                        <button type="button" id="descargar-tendencia" class="boton-secundario boton-descarga">Descargar gráfica</button>
                     </div>
                     <canvas id="chart-tendencia"></canvas>
 
-                    <div class="seccion-grafica__encabezado seccion-grafica__encabezado--subtitulo" style="margin-top: 0.9rem;">
-                        <h2 x-text="tituloGraficaVisible('tendencia', 'Uptime vs downtime')"></h2>
-                        <button type="button" id="descargar-uptime-vs-downtime" class="boton-secundario">Descargar gráfica</button>
+                    <div class="tendencia-periodos">
+                        <div class="botones-periodo">
+                            <button type="button" :class="{ 'is-active': periodoTendencia === 'mes' }" @click="cambiarPeriodoTendencia('mes')">Mes</button>
+                            <button type="button" :class="{ 'is-active': periodoTendencia === 'semana' }" @click="cambiarPeriodoTendencia('semana')">Semana</button>
+                            <button type="button" :class="{ 'is-active': periodoTendencia === 'dia' }" @click="cambiarPeriodoTendencia('dia')">Día</button>
+                        </div>
+                    </div>
+                    <div class="seccion-grafica__encabezado seccion-grafica__encabezado--subtitulo" style="margin-top: 0.2rem;">
+                        <h2 x-text="tituloGraficaVisible('tendencia', tituloUptimeReincidencia())"></h2>
+                        <button type="button" id="descargar-uptime-vs-downtime" class="boton-secundario boton-descarga">Descargar gráfica</button>
                     </div>
                     <canvas id="chart-uptime"></canvas>
                 </section>
 
                 <section class="seccion-grafica" x-show="vistaActiva === 'estadisticas'" x-cloak>
-                    <div class="seccion-grafica__encabezado" style="margin-top: 0.8rem;">
-                        <h2 x-text="tituloGraficaVisible('estadisticas', 'Downtime')"></h2>
-                        <button type="button" id="descargar-estadisticas-downtime" class="boton-secundario">Descargar gráfica</button>
-                        </div>
-                    <canvas id="chart-hist-downtime"></canvas>
+                    <div class="seccion-grafica__encabezado">
+                        <h2 x-text="tituloGraficaVisible('estadisticas', 'Estadísticas')"></h2>
+                    </div>
 
-                    <div class="seccion-grafica__encabezado" style="margin-top: 0.9rem;">
-                        <h2 x-text="tituloGraficaVisible('estadisticas', 'Uptime')"></h2>
-                        <button type="button" id="descargar-estadisticas-uptime" class="boton-secundario">Descargar gráfica</button>
-                        </div>
-                    <canvas id="chart-hist-uptime"></canvas>
+                    <div class="estadisticas-atajos">
+                        <button class="grafica-card estadisticas-atajo" @click="abrirModalEstadisticas('downtime')">
+                            <div class="grafica-card__preview estadisticas-atajo__preview estadisticas-atajo__preview--down">
+                                <span class="estadisticas-atajo__icon" aria-hidden="true">↓</span>
+                            </div>
+                            <div class="grafica-card__body">
+                                <h3>Downtime</h3>
+                                <p>Histograma y tabla de intervalos de downtime.</p>
+                                <small>Abrir detalle en modal</small>
+                            </div>
+                        </button>
+
+                        <button class="grafica-card estadisticas-atajo" @click="abrirModalEstadisticas('uptime')">
+                            <div class="grafica-card__preview estadisticas-atajo__preview estadisticas-atajo__preview--up">
+                                <span class="estadisticas-atajo__icon" aria-hidden="true">↑</span>
+                            </div>
+                            <div class="grafica-card__body">
+                                <h3>Uptime</h3>
+                                <p>Histograma y tabla de intervalos de uptime.</p>
+                                <small>Abrir detalle en modal</small>
+                            </div>
+                        </button>
+                    </div>
                 </section>
             </main>
             <aside class="panel-filtros">
@@ -131,10 +218,10 @@ $pdo = getDB();
                 <!-- == Navegación de vistas ==
                      Vive dentro del panel para dejar libre el espacio central de la pantalla. -->
                 <nav class="breadcrumb panel-filtros__vistas" x-show="vistaActiva">
-                    <button @click="seleccionarVista('ponderacion')">Ponderación</button>
-                    <button @click="seleccionarVista('riesgo')">Riesgo</button>
-                    <button @click="seleccionarVista('tendencia')">Tendencia</button>
-                    <button @click="seleccionarVista('estadisticas')">Estadísticas</button>
+                    <button :class="{ 'is-active': vistaActiva === 'ponderacion' }" @click="seleccionarVista('ponderacion')">Ponderación</button>
+                    <button :class="{ 'is-active': vistaActiva === 'riesgo' }" @click="seleccionarVista('riesgo')">Riesgo</button>
+                    <button :class="{ 'is-active': vistaActiva === 'tendencia' }" @click="seleccionarVista('tendencia')">Tendencia</button>
+                    <button :class="{ 'is-active': vistaActiva === 'estadisticas' }" @click="seleccionarVista('estadisticas')">Estadísticas</button>
                 </nav>
 
                 <div class="filtros-fechas filtros-bloque">
@@ -230,9 +317,10 @@ $pdo = getDB();
                         <button class="boton-secundario" @click="vistaActiva = null; paso = 0; mensajeVista = '';">Cambiar gráfica</button>
                 </div>
                
-                    </div>
-                </div>
-                <div
+            </aside>
+
+            <!-- Modal de exportación ubicado dentro del scope de Alpine -->
+            <div
                 class="modal-exportar"
                 x-show="modalExportar.abierto"
                 x-cloak 
@@ -242,7 +330,7 @@ $pdo = getDB();
 
                 <div class="modal-exportar__contenido">
                     <div class="modal-exportar__encabezado">
-                        <h3>Exportación CSV unificada</h3>
+                        <h3>Exportar archivo CSV para Excel</h3>
                         <button type="button" class="modal-exportar__cerrar" @click="cerrarModalExportar()">x</button>
                     </div>
 
@@ -322,7 +410,7 @@ $pdo = getDB();
                                 </label>
                                     <label>
                                     TM
-                                    <select @change="onCambioCodigoExportacion('riesgo', $event.target.value)">
+                                    <select x-model="modalExportar.secciones.riesgo.filtros.codigo" @change="onCambioCodigoExportacion('riesgo', $event.target.value)">
                                         <option value="">Selecciona un TM</option>
                                         <option value="__TODOS__">Todos los TM</option>
                                         <template x-for="codigo in opcionesCodigosParaExportacion('riesgo')" :key="String(codigo.Codigo)">
@@ -370,7 +458,7 @@ $pdo = getDB();
                                 </label>
                                 <label>
                                     TM
-                                    <select @change="onCambioCodigoExportacion('estadisticas', $event.target.value)">
+                                    <select x-model="modalExportar.secciones.estadisticas.filtros.codigo" @change="onCambioCodigoExportacion('estadisticas', $event.target.value)">
                                         <option value="">Selecciona un TM</option>
                                         <option value="__TODOS__">Todos los TM</option>
                                         <template x-for="codigo in opcionesCodigosParaExportacion('estadisticas')" :key="String(codigo.Codigo)">

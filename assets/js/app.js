@@ -18,6 +18,10 @@ function dashboard() {
         paso: 0,
         vistaActiva: Alpine.$persist(null).as('tm_vistaActiva'),
         mensajeVista: '',
+        modalEstadisticas: {
+            abierto: false,
+            tipo: 'downtime',
+        },
 
         vistasDisponibles: [
             {
@@ -45,6 +49,95 @@ function dashboard() {
                 nota: 'Requiere seleccionar un código de tiempo muerto.',
             },
         ],
+
+        tieneBinsEstadisticas(tipo) {
+            const clave = tipo === 'uptime' ? 'uptime' : 'downtime';
+            const bins = this.datosEstadisticas?.[clave]?.bins;
+            return Array.isArray(bins) && bins.length > 0;
+        },
+
+        async abrirModalEstadisticas(tipo) {
+            const tipoModal = (tipo === 'uptime') ? 'uptime' : 'downtime';
+
+            if (!this.filtrosValidosParaVista('estadisticas')) {
+                this.mensajeVista = this.obtenerMensajeFiltrosRequeridos('estadisticas');
+                return;
+            }
+
+            if (!this.tieneBinsEstadisticas(tipoModal)) {
+                await this.cargarEstadisticas();
+            }
+
+            this.modalEstadisticas.tipo = tipoModal;
+            this.modalEstadisticas.abierto = true;
+
+            await this.esperarRender();
+            await this.dibujarEstadisticasEnModal();
+        },
+
+        cerrarModalEstadisticas() {
+            this.modalEstadisticas.abierto = false;
+            if (this.charts.histEstadisticasModal) {
+                this.charts.histEstadisticasModal.destroy();
+                this.charts.histEstadisticasModal = null;
+            }
+        },
+
+        async dibujarEstadisticasEnModal() {
+            if (this.charts.histEstadisticasModal) this.charts.histEstadisticasModal.destroy();
+
+            await this.esperarCanvasListo('chart-hist-estadisticas-modal');
+            const ctx = this.getCanvasContext('chart-hist-estadisticas-modal');
+            if (!ctx) return;
+
+            const esUptime = this.modalEstadisticas.tipo === 'uptime';
+            const bins = esUptime ? (this.datosEstadisticas.uptime?.bins || []) : (this.datosEstadisticas.downtime?.bins || []);
+            const etiqueta = esUptime ? 'Uptime (Horas)' : 'Downtime (Horas)';
+            const color = esUptime ? '#2ecc71' : '#e74c3c';
+
+            if (bins.length === 0) return;
+
+            this.charts.histEstadisticasModal = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: bins.map(b => `${Number(b.inicio).toFixed(2)} - ${Number(b.fin).toFixed(2)}`),
+                    datasets: [{
+                        label: etiqueta,
+                        data: bins.map(b => b.frecuencia),
+                        backgroundColor: color,
+                    }],
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: false,
+                    scales: {
+                        x: {
+                            title: { display: true, text: 'Intervalo (horas)' },
+                        },
+                        y: {
+                            beginAtZero: true,
+                            title: { display: true, text: 'Frecuencia (veces)' },
+                        },
+                    },
+                },
+            });
+
+            requestAnimationFrame(() => {
+                if (this.charts.histEstadisticasModal) this.charts.histEstadisticasModal.resize();
+            });
+
+            const botonDescargaModal = document.getElementById('descargar-estadisticas-modal');
+            if (botonDescargaModal) {
+                botonDescargaModal.onclick = () => {
+                    if (!this.charts.histEstadisticasModal) return;
+                    const subtitulo = esUptime ? 'Uptime' : 'Downtime';
+                    const titulo = this.tituloGrafica('estadisticas', subtitulo);
+                    const archivo = esUptime ? 'estadisticas_uptime.png' : 'estadisticas_downtime.png';
+                    this.descargarGraficoConTitulo(this.charts.histEstadisticasModal, archivo, titulo);
+                };
+            }
+        },
         
                 /* == Filtros globales ==
                      Base común que alimenta todas las consultas y gráficos. */
@@ -77,6 +170,7 @@ function dashboard() {
             downtime: {bins: []},
             uptime: {bins: []},
         },
+        periodoTendencia: Alpine.$persist('mes').as('tm_periodo_tendencia'),
         
                 /* == Gráficos y exportación ==
                      Mantiene los charts activos y el modal de descarga sincronizado. */
@@ -128,9 +222,9 @@ function dashboard() {
            Arranca la vista y prepara los datos dependientes del contexto actual. */
         async init() {
             await this.esperarRender();
-            this.reubicarModalExportar();
             this.normalizarFechasIniciales();
             this.actualizarPesoEventos();
+            this.modalExportar.secciones = this.crearFiltrosExportacionBase();
             // Carga las opciones dependientes para que el panel no arranque vacío.
             await Promise.all([
                 this.cargarOpcionesEquipos(),
@@ -160,24 +254,6 @@ function dashboard() {
                 if (fechasPorDefecto.has(this.modalExportar.comunes.fechaFin)) {
                     this.modalExportar.comunes.fechaFin = '';
                 }
-            }
-        },
-
-        // Reubica el modal dentro del dashboard para que Alpine lo controle con el resto de la pantalla.
-        reubicarModalExportar() {
-            const modal = document.querySelector('.modal-exportar');
-            const dashboard = document.querySelector('.dashboard');
-
-            if (!modal || !dashboard) return;
-
-            if (modal.parentElement !== dashboard) {
-                dashboard.appendChild(modal);
-            }
-
-            modal.removeAttribute('x-cloak');
-
-            if (window.Alpine && typeof window.Alpine.initTree === 'function') {
-                window.Alpine.initTree(modal);
             }
         },
 
@@ -337,12 +413,22 @@ function dashboard() {
                 return this.construirTituloGrafica(vista, tituloBase);
             }
 
+            if (vista === 'ponderacion') {
+                const contextoPonderacion = this.obtenerContextoGrafica({ incluirTm: false });
+                return contextoPonderacion ? `${tituloBase} / ${contextoPonderacion}` : tituloBase;
+            }
+
             const contexto = this.obtenerContextoGrafica({ incluirTm: opciones.incluirTm !== false });
             return contexto ? `${tituloBase} / ${contexto}` : tituloBase;
         },
 
         tituloGraficaVisible(vista, tituloBase, opciones = {}) {
             return this.tituloGrafica(vista, tituloBase, opciones);
+        },
+
+        tituloUptimeReincidencia() {
+            const codigo = this.obtenerCodigoSeleccionado().codigo || '';
+            return `Uptime hasta reincidencia de codigo  ${codigo}`.trim();
         },
 
         tituloGraficaSolo(tituloBase) {
@@ -369,7 +455,7 @@ function dashboard() {
                 ? (this.opcionesCodigos.find(item => item.Codigo === codigoPrincipal)?.Descripcion || '')
                 : '';
 
-            if (!this.modalExportar.abierto || !this.modalExportar.secciones) return;
+            if (!this.modalExportar?.secciones) return;
 
             this.modalExportar.secciones.riesgo.filtros.codigos = [...codigos];
             this.modalExportar.secciones.riesgo.filtros.codigo = codigos.join(',');
@@ -422,11 +508,22 @@ function dashboard() {
 
         // Selecciona el código para estadísticas y abre esa vista.
         seleccionarCodigoEstadisticas(codigo){
-            const descripcion = this.opcionesCodigos.find(item => item.Codigo === codigo)?.Descripcion || '';
-            this.filtros.codigos = [codigo];
-            this.filtros.codigo = codigo ? `${codigo}|${descripcion}` : '';
+            const codigoLimpio = String(codigo || '').trim();
+            if (!codigoLimpio) return;
+
+            const etiqueta = codigoLimpio.toLowerCase();
+            if (etiqueta === 'otros tm' || etiqueta === 'uptime') return;
+
+            const codigoNormalizado = etiqueta.startsWith('tm ')
+                ? codigoLimpio.slice(3).trim()
+                : codigoLimpio;
+            if (!codigoNormalizado) return;
+
+            const descripcion = this.opcionesCodigos.find(item => item.Codigo === codigoNormalizado)?.Descripcion || '';
+            this.filtros.codigos = [codigoNormalizado];
+            this.filtros.codigo = codigoNormalizado ? `${codigoNormalizado}|${descripcion}` : '';
             this.filtros.descripcion = descripcion;
-            this.seleccion.codigo = codigo || null;
+            this.seleccion.codigo = codigoNormalizado || null;
             this.seleccion.descripcion = descripcion || null;
 
             if (this.modalExportar?.abierto) this.sincronizarModalExportacionDrilldown();
@@ -483,13 +580,13 @@ function dashboard() {
         // Abre el modal de exportación con una copia de los filtros actuales.
         async abrirModalExportar(){
             this.modalExportar.secciones = this.crearFiltrosExportacionBase();
-            this.modalExportar.comunes.fechaIni = this.filtros.fechaIni;
+            this.modalExportar.comunes.fechaIni  = this.filtros.fechaIni;
             this.modalExportar.comunes.fechaFin = this.filtros.fechaFin;
             this.modalExportar.comunes.pesoHoras = this.filtros.pesoHoras;
             this.modalExportar.comunes.pesoEventos = this.filtros.pesoEventos;
 
-            this.modalExportar.abierto = true;
             this.sincronizarModalExportacionDrilldown();
+
             await Promise.all([
                 this.cargarOpcionesExportacionSeccion('ponderacion'),
                 this.cargarOpcionesExportacionSeccion('riesgo'),
@@ -497,7 +594,12 @@ function dashboard() {
                 this.cargarOpcionesCodigosExportacion('riesgo'),
                 this.cargarOpcionesCodigosExportacion('estadisticas'),
             ]);
-            
+
+            // Reaplica filtros tras cargar opciones: x-model puede vaciar selects ocultos antes de abrir.
+            this.modalExportar.secciones = this.crearFiltrosExportacionBase();
+            this.sincronizarModalExportacionDrilldown();
+
+            this.modalExportar.abierto = true;
         },
 
         // Cierra el modal de exportación sin tocar el estado del dashboard.
@@ -760,6 +862,13 @@ function dashboard() {
             }
             if (claveSeccion === 'estadisticas') {
                 await this.cargarOpcionesCodigosExportacion(claveSeccion);
+            }
+        },
+
+        cambiarPeriodoTendencia(periodo) {
+            this.periodoTendencia = periodo;
+            if(this.vistaActiva === 'tendencia') {
+                this.cargarTendencia();
             }
         },
 
@@ -1367,26 +1476,56 @@ function dashboard() {
                 }
             }
 
+            const uptimePorMes = meses.map((mes, indice) => {
+                const diasDelMes = new Date(anioActual, mes.mes, 0).getDate();
+                return (diasDelMes * 24) - downtimePorMes[indice];
+            });
+
             const datasets = [{
                 label: 'Uptime',
-                data: meses.map((mes, indice) => {
-                    const diasDelMes = new Date(anioActual, mes.mes, 0).getDate();
-                    return (diasDelMes * 24) - downtimePorMes[indice];
-                }),
+                data: uptimePorMes,
                 stack: 'tiempo',
-                backgroundColor: 'rgba(148, 163, 184, 0.65)',
-                borderColor: 'rgba(100, 116, 139, 1)',
+                backgroundColor: 'rgba(34, 197, 94, 0.75)',
+                borderColor: '#16a34a',
                 borderWidth: 1,
             }];
 
-            datasets.push(...codigos.map(codigo => ({
-                label: codigo,
-                data: porCodigo.get(codigo),
+            const codigoSeleccionado = codigoActual.codigo;
+            const seleccionadoPorMes = codigoSeleccionado
+                ? porCodigo.get(codigoSeleccionado) || new Array(meses.length).fill(0)
+                : new Array(meses.length).fill(0);
+            const restoPorMes = meses.map((_, indice) => {
+                let suma = 0;
+                for (const codigo of codigos) {
+                    if (codigo === codigoSeleccionado) continue;
+                    suma += porCodigo.get(codigo)[indice] || 0;
+                }
+                return suma;
+            });
+
+            if (codigoSeleccionado) {
+                datasets.push({
+                    label: `TM ${codigoSeleccionado}`,
+                    codigoTM: codigoSeleccionado,
+                    data: seleccionadoPorMes,
+                    stack: 'tiempo',
+                    backgroundColor: '#f97316',
+                    borderColor: '#ffffff',
+                    borderWidth: 2,
+                    borderSkipped: false,
+                });
+            }
+
+            datasets.push({
+                label: 'Otros TM',
+                codigoTM: null,
+                data: restoPorMes,
                 stack: 'tiempo',
-                backgroundColor: this.getColorCodigo(codigo, codigo === codigoActual.codigo),
-                borderColor: '#111827',
-                borderWidth: codigo === codigoActual.codigo ? 3 : 2,
-            })));
+                backgroundColor: 'rgba(239, 68, 68, 0.65)',
+                borderColor: '#ffffff',
+                borderWidth: 2,
+                borderSkipped: false,
+            });
 
             this.charts.uptimeVsDowntime = new Chart(ctx, {
                 type: 'bar',
@@ -1396,6 +1535,7 @@ function dashboard() {
                 },
                 options: {
                     responsive: true,
+                    maintainAspectRatio: false,
                     animation: false,
                     scales: {
                         x: {
@@ -1418,7 +1558,9 @@ function dashboard() {
                             labels: { color: '#333' },
                             onClick: (event, legendItem) => {
                                 if (!legendItem || legendItem.text === 'Uptime') return;
-                                this.seleccionarCodigoEstadisticas(legendItem.text);
+                                const dataset = event?.chart?.data?.datasets?.[legendItem.datasetIndex];
+                                if (!dataset || !dataset.codigoTM) return;
+                                this.seleccionarCodigoEstadisticas(dataset.codigoTM);
                             },
                         },
                     },
@@ -1426,8 +1568,8 @@ function dashboard() {
                         if (!elements || elements.length === 0) return;
                         const elemento = elements[0];
                         const dataset = chart.data.datasets[elemento.datasetIndex];
-                        if (!dataset || dataset.label === 'Uptime') return;
-                        this.seleccionarCodigoEstadisticas(dataset.label);
+                        if (!dataset || !dataset.codigoTM) return;
+                        this.seleccionarCodigoEstadisticas(dataset.codigoTM);
                     },
                 },
             });
@@ -1435,7 +1577,7 @@ function dashboard() {
             const botonDescargaUptimeVsDowntime = document.getElementById('descargar-uptime-vs-downtime');
             if (botonDescargaUptimeVsDowntime) {
                 botonDescargaUptimeVsDowntime.onclick = () => {
-                    const titulo = this.tituloGrafica('tendencia', 'Uptime vs downtime');
+                    const titulo = this.tituloGrafica('tendencia', this.tituloUptimeReincidencia());
                     this.descargarGraficoConTitulo(this.charts.uptimeVsDowntime, 'uptime_vs_downtime.png', titulo);
                 };
             }
@@ -1461,7 +1603,16 @@ function dashboard() {
                 options: {
                     indexAxis: 'y',
                     responsive: true,
+                    maintainAspectRatio: false,
                     animation: false,
+                    scales: {
+                        x: {
+                            title: { display: true, text: 'Ponderacion (indice)' },
+                        },
+                        y: {
+                            title: { display: true, text: 'Equipo' },
+                        },
+                    },
                     onClick: (event, elements) => {
                         if (elements.length === 0) return;
                         const idx = elements[0].index;
@@ -1652,6 +1803,7 @@ function dashboard() {
                 },
                 options: {
                     responsive: true,
+                    maintainAspectRatio: false,
                     animation: false,
                     scales: {
                         x: {
@@ -1700,6 +1852,7 @@ function dashboard() {
             const params = new URLSearchParams({
                 fechaIni: this.filtros.fechaIni,
                 fechaFin: this.filtros.fechaFin,
+                periodo: this.periodoTendencia,
             });
             if (Array.isArray(this.filtros.codigos) && this.filtros.codigos.length > 0) {
                 params.set('codigo', this.filtros.codigos.join(','));
@@ -1773,23 +1926,30 @@ function dashboard() {
             if (!ctx) return;
 
             const codigoActual = this.obtenerCodigoSeleccionado();
+            const periodoTexto = this.periodoTendencia === 'dia'
+                ? 'Día'
+                : (this.periodoTendencia === 'semana' ? 'Semana' : 'Mes');
+
+            const etiquetas = datos.map(d => d.EtiquetaPeriodo ?? d.NombreMes ?? d.ClavePeriodo ?? '');
+            const valores = datos.map(d => Number(d.TotalHoras ?? 0));
 
             this.charts.tendencia = new Chart(ctx, {
                 type: 'bar',
                 data: {
-                    labels: datos.map(d => d.NombreMes),
+                    labels: etiquetas,
                     datasets: [{
                         label: `Downtime - ${codigoActual.codigo}`,
-                        data: datos.map(d => d.TotalHoras),
+                        data: valores,
                         backgroundColor: '#3498db',
                     }],
                 },
                 options: {
                     responsive: true,
+                    maintainAspectRatio: false,
                     animation: false,
                     scales: {
                         x: {
-                            title: {display: true, text: 'Mes'},
+                            title: {display: true, text: periodoTexto},
                         },
                         y: {
                             beginAtZero: true,
@@ -1802,7 +1962,7 @@ function dashboard() {
             const botonDescarga = document.getElementById('descargar-tendencia');
             if (botonDescarga) {
                 botonDescarga.onclick = () => {
-                    const titulo = this.tituloGrafica('tendencia', 'Tendencia');
+                    const titulo = this.tituloGrafica('tendencia', `Tendencia por ${periodoTexto}`);
                     this.descargarGraficoConTitulo(this.charts.tendencia, 'grafico_tendencia.png', titulo);
                 };
             }
@@ -1846,83 +2006,9 @@ function dashboard() {
                 }
                 
                 this.datosEstadisticas = {downtime: dataDt, uptime: dataUt};
-                await this.dibujarEstadisticas(dataDt, dataUt);
             } catch (err) {
                 console.error('Error cargando estadísticas:', err);
                 alert('Error al cargar estadísticas. Revisa la consola.');
-            }
-        },
-
-        async dibujarEstadisticas(dataDt, dataUt) {
-            // Dibuja primero downtime porque sirve como base para comparar después con uptime.
-            if (this.charts.histDt) this.charts.histDt.destroy();
-
-            await this.esperarCanvasListo('chart-hist-downtime');
-            const ctxDt = this.getCanvasContext('chart-hist-downtime');
-            const binsDt = dataDt?.bins || [];
-            if (ctxDt && binsDt.length > 0) {
-                this.charts.histDt = new Chart(ctxDt, {
-                    type: 'bar',
-                    data: {
-                        labels: binsDt.map(b => `${Number(b.inicio).toFixed(2)} - ${Number(b.fin).toFixed(2)}`),
-                        datasets: [{
-                            label: 'Downtime (Horas)',
-                            data: binsDt.map(b => b.frecuencia),
-                            backgroundColor: '#e74c3c',
-                        }],
-                    },
-                    options: {
-                        responsive: true,
-                        animation: false,
-                        scales: {
-                            y: {beginAtZero: true},
-                        },
-                    },
-                });
-            }
-            // Completa la vista con uptime para que la distribución quede cerrada en una sola lectura.
-            if (this.charts.histUt) this.charts.histUt.destroy();
-
-            await this.esperarCanvasListo('chart-hist-uptime');
-            const ctxUt = this.getCanvasContext('chart-hist-uptime');
-            const binsUt = dataUt?.bins || [];
-            if (ctxUt && binsUt.length > 0) {
-                this.charts.histUt = new Chart(ctxUt, {
-                    type: 'bar',
-                    data: {
-                        labels: binsUt.map(b => `${Number(b.inicio).toFixed(2)} - ${Number(b.fin).toFixed(2)}`),
-                        datasets: [{
-                            label: 'Uptime (Horas)',
-                            data: binsUt.map(b => b.frecuencia),
-                            backgroundColor: '#2ecc71',
-                        }],
-                    },
-                    options: {
-                        responsive: true,
-                        animation: false,
-                        scales: {
-                            y: {beginAtZero: true},
-                        },
-                    },
-                });
-            }
-
-            const botonDescargaDowntime = document.getElementById('descargar-estadisticas-downtime');
-            if (botonDescargaDowntime) {
-                botonDescargaDowntime.onclick = () => {
-                    if (!this.charts.histDt) return;
-                    const titulo = this.tituloGrafica('estadisticas', 'Downtime');
-                    this.descargarGraficoConTitulo(this.charts.histDt, 'estadisticas_downtime.png', titulo);
-                };
-            }
-
-            const botonDescargaUptime = document.getElementById('descargar-estadisticas-uptime');
-            if (botonDescargaUptime) {
-                botonDescargaUptime.onclick = () => {
-                    if (!this.charts.histUt) return;
-                    const titulo = this.tituloGrafica('estadisticas', 'Uptime');
-                    this.descargarGraficoConTitulo(this.charts.histUt, 'estadisticas_uptime.png', titulo);
-                };
             }
         },
     };
