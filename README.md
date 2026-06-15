@@ -28,7 +28,7 @@ La aplicación funciona como un panel de análisis con navegación progresiva: c
    - Calcula la probabilidad acumulada para entender el comportamiento típico de una falla.
    - Permite predecir la duración probable de un evento futuro basado en datos históricos.
 
-### Arquitectura 
+### Arquitectura
 
 La aplicación sigue un modelo de **Aplicación de una sola página (SPA)**, donde la interfaz no se recarga, sino que actualiza sus componentes dinámicamente.
 
