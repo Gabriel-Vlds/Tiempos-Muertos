@@ -31,6 +31,7 @@ $pdo = getDB();
                     <div class="botones-dashboard">
                         <button class="boton-secundario" x-show="vistaActiva" @click="volverAlMenu()">Volver al menú</button>
                         <button id="boton-exportar" @click="abrirModalExportar()">Exportar CSV</button>
+                        <button id="boton-exportar-reporte" @click="abrirModalExportarReporte()">Exportar reporte</button>
                     </div>
                 </header>
 
@@ -195,7 +196,7 @@ $pdo = getDB();
                             <div class="grafica-card__body">
                                 <h3>Downtime</h3>
                                 <p>Histograma y tabla de intervalos de downtime.</p>
-                                <small>Abrir detalle en modal</small>
+                                <small>Click para abrir una ventana que muestre las estadisticas de Downtime</small>
                             </div>
                         </button>
 
@@ -206,7 +207,7 @@ $pdo = getDB();
                             <div class="grafica-card__body">
                                 <h3>Uptime</h3>
                                 <p>Histograma y tabla de intervalos de uptime.</p>
-                                <small>Abrir detalle en modal</small>
+                                <small>Click par abrir una ventana que muestre las estadisticas de Uptime</small>
                             </div>
                         </button>
                     </div>
@@ -494,6 +495,203 @@ $pdo = getDB();
                     </div>
                 </div>
                 </div>
+
+            <div
+                class="modal-exportar"
+                x-show="modalExportarReporte.abierto"
+                x-cloak
+                @keydown.escape.window="cerrarModalExportarReporte()">
+
+                <div class="modal-exportar__overlay" @click="cerrarModalExportarReporte()"></div>
+
+                <div class="modal-exportar__contenido">
+                    <div class="modal-exportar__encabezado">
+                        <h3>Exportar reporte PDF</h3>
+                        <button type="button" class="modal-exportar__cerrar" @click="cerrarModalExportarReporte()">x</button>
+                    </div>
+
+                    <div class="modal-exportar__body">
+                        <div class="modal-exportar__grupo modal-exportar__grupo--comunes">
+                            <h4>Filtros globales</h4>
+                            <label>
+                                Fecha inicio
+                                <input type="date" x-model="modalExportarReporte.comunes.fechaIni" @change="onCambioFechaExportacion('reporte')">
+                            </label>
+                            <label>
+                                Fecha fin
+                                <input type="date" x-model="modalExportarReporte.comunes.fechaFin" @change="onCambioFechaExportacion('reporte')">
+                            </label>
+                            <div class="modal-exportar__pesos">
+                                <label>
+                                    Peso horas
+                                    <input type="number" min="0" max="1" step="0.01" x-model.number="modalExportarReporte.comunes.pesoHoras" @input="actualizarPesoHorasExportacion('reporte')">
+                                </label>
+                                <label>
+                                    Peso eventos
+                                    <input type="number" min="0" max="1" step="0.01" x-model.number="modalExportarReporte.comunes.pesoEventos" @input="actualizarPesoEventosExportacion('reporte')">
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="modal-exportar__grupo modal-exportar__grupo--comunes">
+                            <h4>Opciones PDF</h4>
+                            <label>
+                                <span>Incluir gráficas</span>
+                                <select x-model="modalExportarReporte.opcionesPdf.incluirGraficas">
+                                    <option :value="true">Sí</option>
+                                    <option :value="false">No</option>
+                                </select>
+                            </label>
+                            <label>
+                                Calidad de imagen
+                                <input type="number" min="0.1" max="1" step="0.01" x-model.number="modalExportarReporte.opcionesPdf.calidadImagen">
+                            </label>
+                            <label>
+                                Formato de imagen
+                                <select x-model="modalExportarReporte.opcionesPdf.mimeImagen">
+                                    <option value="image/png">PNG</option>
+                                    <option value="image/jpeg">JPEG</option>
+                                </select>
+                            </label>
+                        </div>
+
+                        <div class="modal-exportar__grupo">
+                            <h4>Ponderación</h4>
+                            <label>
+                                Planta
+                                <select x-model="modalExportarReporte.secciones.ponderacion.filtros.planta" @change="onCambioPlantaExportacion('ponderacion', 'reporte')">
+                                    <option value="">Todas</option>
+                                    <?php echo obtenerOpcionesPlantas($pdo); ?>
+                                </select>
+                            </label>
+                            <label>
+                                Equipo
+                                <select x-model="modalExportarReporte.secciones.ponderacion.filtros.equipo" @change="onCambioEquipoExportacion('ponderacion', 'reporte')">
+                                    <option value="">Todos</option>
+                                    <template x-for="equipo in (modalExportarReporte.opciones.ponderacion.equipos || [])" :key="equipo">
+                                        <option :value="equipo" x-text="equipo"></option>
+                                    </template>
+                                </select>
+                            </label>
+                            <label>
+                                Programado
+                                <select x-model="modalExportarReporte.secciones.ponderacion.filtros.programado">
+                                    <?php echo obtenerOpcionesProgramado(); ?>
+                                </select>
+                            </label>
+                        </div>
+
+                        <div class="modal-exportar__grupo modal-exportar__grupo--codigos">
+                            <h4>Riesgo</h4>
+                            <div class="modal-exportar__grupo-filtros">
+                                <label>
+                                    Planta
+                                    <select x-model="modalExportarReporte.secciones.riesgo.filtros.planta" @change="onCambioPlantaExportacion('riesgo', 'reporte')">
+                                        <option value="">Todas</option>
+                                        <?php echo obtenerOpcionesPlantas($pdo); ?>
+                                    </select>
+                                </label>
+                                <label>
+                                    Equipo
+                                    <select x-model="modalExportarReporte.secciones.riesgo.filtros.equipo" @change="onCambioEquipoExportacion('riesgo', 'reporte')">
+                                        <option value="">Todos</option>
+                                        <template x-for="equipo in (modalExportarReporte.opciones.riesgo.equipos || [])" :key="equipo">
+                                            <option :value="equipo" x-text="equipo"></option>
+                                        </template>
+                                    </select>
+                                </label>
+                                <label>
+                                    Programado
+                                    <select x-model="modalExportarReporte.secciones.riesgo.filtros.programado">
+                                        <?php echo obtenerOpcionesProgramado(); ?>
+                                    </select>
+                                </label>
+                                <label>
+                                    TM
+                                    <select x-model="modalExportarReporte.secciones.riesgo.filtros.codigo" @change="onCambioCodigoExportacion('riesgo', $event.target.value, 'reporte')">
+                                        <option value="">Selecciona un TM</option>
+                                        <option value="__TODOS__">Todos los TM</option>
+                                        <template x-for="codigo in opcionesCodigosParaExportacionReporte('riesgo')" :key="String(codigo.Codigo)">
+                                            <option :value="codigo.Codigo" x-text="codigo.Descripcion ? `${codigo.Codigo} - ${codigo.Descripcion}` : codigo.Codigo"></option>
+                                        </template>
+                                    </select>
+                                </label>
+                            </div>
+                            <div class="modal-exportar__chips-panel">
+                                <div class="chips-codigos" x-show="modalExportarReporte.secciones.riesgo.filtros.codigos && modalExportarReporte.secciones.riesgo.filtros.codigos.length">
+                                    <template x-for="codigo in modalExportarReporte.secciones.riesgo.filtros.codigos" :key="codigo">
+                                        <span class="chip-codigo">
+                                            <span x-text="codigo"></span>
+                                            <button type="button" class="chip-codigo__quitar" @click.stop="quitarCodigoExportacion('riesgo', codigo, 'reporte')" aria-label="Quitar TM">×</button>
+                                        </span>
+                                    </template>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="modal-exportar__grupo modal-exportar__grupo--codigos">
+                            <h4>Estadísticas</h4>
+                            <div class="modal-exportar__grupo-filtros">
+                                <label>
+                                    Planta
+                                    <select x-model="modalExportarReporte.secciones.estadisticas.filtros.planta" @change="onCambioPlantaExportacion('estadisticas', 'reporte')">
+                                        <option value="">Todas</option>
+                                        <?php echo obtenerOpcionesPlantas($pdo); ?>
+                                    </select>
+                                </label>
+                                <label>
+                                    Equipo
+                                    <select x-model="modalExportarReporte.secciones.estadisticas.filtros.equipo" @change="onCambioEquipoExportacion('estadisticas', 'reporte')">
+                                        <option value="">Todos</option>
+                                        <template x-for="equipo in (modalExportarReporte.opciones.estadisticas.equipos || [])" :key="equipo">
+                                            <option :value="equipo" x-text="equipo"></option>
+                                        </template>
+                                    </select>
+                                </label>
+                                <label>
+                                    Programado
+                                    <select x-model="modalExportarReporte.secciones.estadisticas.filtros.programado">
+                                        <?php echo obtenerOpcionesProgramado(); ?>
+                                    </select>
+                                </label>
+                                <label>
+                                    TM
+                                    <select x-model="modalExportarReporte.secciones.estadisticas.filtros.codigo" @change="onCambioCodigoExportacion('estadisticas', $event.target.value, 'reporte')">
+                                        <option value="">Selecciona un TM</option>
+                                        <option value="__TODOS__">Todos los TM</option>
+                                        <template x-for="codigo in opcionesCodigosParaExportacionReporte('estadisticas')" :key="String(codigo.Codigo)">
+                                            <option :value="codigo.Codigo" x-text="codigo.Descripcion ? `${codigo.Codigo} - ${codigo.Descripcion}` : codigo.Codigo"></option>
+                                        </template>
+                                    </select>
+                                </label>
+                                <label>
+                                    Tipo
+                                    <select x-model="modalExportarReporte.secciones.estadisticas.filtros.tipoEstadistica">
+                                        <option value="ambos">Ambos</option>
+                                        <option value="downtime">Downtime</option>
+                                        <option value="uptime">Uptime</option>
+                                    </select>
+                                </label>
+                            </div>
+                            <div class="modal-exportar__chips-panel">
+                                <div class="chips-codigos" x-show="modalExportarReporte.secciones.estadisticas.filtros.codigos && modalExportarReporte.secciones.estadisticas.filtros.codigos.length">
+                                    <template x-for="codigo in modalExportarReporte.secciones.estadisticas.filtros.codigos" :key="codigo">
+                                        <span class="chip-codigo">
+                                            <span x-text="codigo"></span>
+                                            <button type="button" class="chip-codigo__quitar" @click.stop="quitarCodigoExportacion('estadisticas', codigo, 'reporte')" aria-label="Quitar TM">×</button>
+                                        </span>
+                                    </template>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="panel-filtros__acciones">
+                            <button type="button" @click="exportarReporteDesdeModal()">Exportar reporte PDF</button>
+                            <button type="button" class="boton-secundario" @click="cerrarModalExportarReporte()">Cerrar</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
             </aside>
         </div>
 
