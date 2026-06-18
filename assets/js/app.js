@@ -217,6 +217,53 @@ function dashboard() {
                 estadisticas: { equipos: [], codigos: [] },
             },
         },
+        modalExportarReporte: {
+            abierto: false,
+            comunes: {
+                fechaIni: '',
+                fechaFin: '',
+                pesoHoras: 0.5,
+                pesoEventos: 0.5,
+            },
+            secciones: {
+                ponderacion: {
+                    filtros: {
+                        planta: '',
+                        equipo: '',
+                        programado: '',
+                    },
+                },
+                riesgo: {
+                    filtros: {
+                        planta: '',
+                        equipo: '',
+                        programado: '',
+                        codigo: '',
+                        codigos: [],
+                    },
+                },
+                estadisticas: {
+                    filtros: {
+                        planta: '',
+                        equipo: '',
+                        programado: '',
+                        codigo: '',
+                        codigos: [],
+                        tipoEstadistica: 'ambos',
+                    },
+                },
+            },
+            opciones: {
+                ponderacion: { equipos: [] },
+                riesgo: { equipos: [], codigos: [] },
+                estadisticas: { equipos: [], codigos: [] },
+            },
+            opcionesPdf: {
+                incluirGraficas: true,
+                calidadImagen: 0.92,
+                mimeImagen: 'image/png',
+            },
+        },
 
         /* == Inicialización y navegación ==
            Arranca la vista y prepara los datos dependientes del contexto actual. */
@@ -225,6 +272,7 @@ function dashboard() {
             this.normalizarFechasIniciales();
             this.actualizarPesoEventos();
             this.modalExportar.secciones = this.crearFiltrosExportacionBase();
+            this.modalExportarReporte.secciones = this.crearFiltrosExportacionBase();
             // Carga las opciones dependientes para que el panel no arranque vacío.
             await Promise.all([
                 this.cargarOpcionesEquipos(),
@@ -253,6 +301,15 @@ function dashboard() {
                 }
                 if (fechasPorDefecto.has(this.modalExportar.comunes.fechaFin)) {
                     this.modalExportar.comunes.fechaFin = '';
+                }
+            }
+
+            if (this.modalExportarReporte?.comunes) {
+                if (fechasPorDefecto.has(this.modalExportarReporte.comunes.fechaIni)) {
+                    this.modalExportarReporte.comunes.fechaIni = '';
+                }
+                if (fechasPorDefecto.has(this.modalExportarReporte.comunes.fechaFin)) {
+                    this.modalExportarReporte.comunes.fechaFin = '';
                 }
             }
         },
@@ -455,14 +512,24 @@ function dashboard() {
                 ? (this.opcionesCodigos.find(item => item.Codigo === codigoPrincipal)?.Descripcion || '')
                 : '';
 
-            if (!this.modalExportar?.secciones) return;
+            const modales = [this.modalExportar, this.modalExportarReporte];
+            for (const modal of modales) {
+                if (!modal?.secciones) continue;
+                modal.secciones.riesgo.filtros.codigos = [...codigos];
+                modal.secciones.riesgo.filtros.codigo = codigos.join(',');
 
-            this.modalExportar.secciones.riesgo.filtros.codigos = [...codigos];
-            this.modalExportar.secciones.riesgo.filtros.codigo = codigos.join(',');
+                modal.secciones.estadisticas.filtros.codigos = [...codigos];
+                modal.secciones.estadisticas.filtros.codigo = codigos.join(',');
+                modal.secciones.estadisticas.filtros.descripcion = descripcionPrincipal;
+            }
+        },
 
-            this.modalExportar.secciones.estadisticas.filtros.codigos = [...codigos];
-            this.modalExportar.secciones.estadisticas.filtros.codigo = codigos.join(',');
-            this.modalExportar.secciones.estadisticas.filtros.descripcion = descripcionPrincipal;
+        hayModalExportacionAbierto() {
+            return Boolean(this.modalExportar?.abierto || this.modalExportarReporte?.abierto);
+        },
+
+        obtenerModalExportacion(tipoModal = 'csv') {
+            return tipoModal === 'reporte' ? this.modalExportarReporte : this.modalExportar;
         },
 
         obtenerMensajeFiltrosRequeridos(vista = this.vistaActiva) {
@@ -501,7 +568,7 @@ function dashboard() {
             this.seleccion.codigo = codigo || null;
             this.seleccion.descripcion = descripcion || null;
 
-            if (this.modalExportar?.abierto) this.sincronizarModalExportacionDrilldown();
+            if (this.hayModalExportacionAbierto()) this.sincronizarModalExportacionDrilldown();
 
             this.seleccionarVista('tendencia');
         },
@@ -526,7 +593,7 @@ function dashboard() {
             this.seleccion.codigo = codigoNormalizado || null;
             this.seleccion.descripcion = descripcion || null;
 
-            if (this.modalExportar?.abierto) this.sincronizarModalExportacionDrilldown();
+            if (this.hayModalExportacionAbierto()) this.sincronizarModalExportacionDrilldown();
 
             this.seleccionarVista('estadisticas');
         },
@@ -577,52 +644,88 @@ function dashboard() {
             this.sincronizarModalExportacionDrilldown();
         },
 
-        // Abre el modal de exportación con una copia de los filtros actuales.
-        async abrirModalExportar(){
-            this.modalExportar.secciones = this.crearFiltrosExportacionBase();
-            this.modalExportar.comunes.fechaIni  = this.filtros.fechaIni;
-            this.modalExportar.comunes.fechaFin = this.filtros.fechaFin;
-            this.modalExportar.comunes.pesoHoras = this.filtros.pesoHoras;
-            this.modalExportar.comunes.pesoEventos = this.filtros.pesoEventos;
+        async abrirModalExportacion(tipoModal = 'csv') {
+            const modal = this.obtenerModalExportacion(tipoModal);
+            if (!modal) return;
+
+            modal.secciones = this.crearFiltrosExportacionBase();
+            modal.comunes.fechaIni = this.filtros.fechaIni;
+            modal.comunes.fechaFin = this.filtros.fechaFin;
+            modal.comunes.pesoHoras = this.filtros.pesoHoras;
+            modal.comunes.pesoEventos = this.filtros.pesoEventos;
 
             this.sincronizarModalExportacionDrilldown();
 
             await Promise.all([
-                this.cargarOpcionesExportacionSeccion('ponderacion'),
-                this.cargarOpcionesExportacionSeccion('riesgo'),
-                this.cargarOpcionesExportacionSeccion('estadisticas'),
-                this.cargarOpcionesCodigosExportacion('riesgo'),
-                this.cargarOpcionesCodigosExportacion('estadisticas'),
+                this.cargarOpcionesExportacionSeccion('ponderacion', tipoModal),
+                this.cargarOpcionesExportacionSeccion('riesgo', tipoModal),
+                this.cargarOpcionesExportacionSeccion('estadisticas', tipoModal),
+                this.cargarOpcionesCodigosExportacion('riesgo', tipoModal),
+                this.cargarOpcionesCodigosExportacion('estadisticas', tipoModal),
             ]);
 
             // Reaplica filtros tras cargar opciones: x-model puede vaciar selects ocultos antes de abrir.
-            this.modalExportar.secciones = this.crearFiltrosExportacionBase();
+            modal.secciones = this.crearFiltrosExportacionBase();
             this.sincronizarModalExportacionDrilldown();
 
-            this.modalExportar.abierto = true;
+            if (tipoModal === 'reporte') {
+                this.modalExportar.abierto = false;
+            } else {
+                this.modalExportarReporte.abierto = false;
+            }
+
+            modal.abierto = true;
+        },
+
+        // Abre el modal de exportación con una copia de los filtros actuales.
+        async abrirModalExportar(){
+            await this.abrirModalExportacion('csv');
+        },
+
+        // Abre el modal de exportación de reporte PDF con filtros iniciales del dashboard.
+        async abrirModalExportarReporte() {
+            await this.abrirModalExportacion('reporte');
         },
 
         // Cierra el modal de exportación sin tocar el estado del dashboard.
         cerrarModalExportar(){
-            this.modalExportar.abierto = false;
+            this.cerrarModalExportacion('csv');
         },
 
-        // Arma el payload y envía el CSV al endpoint de exportación.
-        descargarCsvDesdeModal(){
-            if (!this.modalExportar.abierto || !this.modalExportar.secciones) return;
+        cerrarModalExportarReporte() {
+            this.cerrarModalExportacion('reporte');
+        },
 
-            const fechaIni = this.modalExportar.comunes?.fechaIni || '';
-            const fechaFin = this.modalExportar.comunes?.fechaFin || '';
-            const pesoHoras = this.normalizarPeso(this.modalExportar.comunes?.pesoHoras);
+        cerrarModalExportacion(tipoModal = 'csv') {
+            const modal = this.obtenerModalExportacion(tipoModal);
+            if (!modal) return;
+            modal.abierto = false;
+            if (tipoModal === 'reporte') {
+                this._imgPonderacionOffscreen = null;
+                this._imgRiesgoOffscreen = null;
+                this._imgTendenciaMesOffscreen = null;
+                this._imgTendenciaSemanaOffscreen = null;
+                this._imgTendenciaDiaOffscreen = null;
+                this._imgUptimeVsDowntimeOffscreen = null;
+            }
+        },
+
+        construirPayloadExportacionBase(tipoModal = 'csv') {
+            const modal = this.obtenerModalExportacion(tipoModal);
+            if (!modal?.secciones) return null;
+
+            const fechaIni = modal.comunes?.fechaIni || '';
+            const fechaFin = modal.comunes?.fechaFin || '';
+            const pesoHoras = this.normalizarPeso(modal.comunes?.pesoHoras);
             const pesoEventos = Number((1 - pesoHoras).toFixed(2));
-            const codigosRiesgo = Array.isArray(this.modalExportar.secciones.riesgo.filtros.codigos)
-                ? [...new Set(this.modalExportar.secciones.riesgo.filtros.codigos.map(codigo => String(codigo).trim()).filter(Boolean))]
+            const codigosRiesgo = Array.isArray(modal.secciones.riesgo.filtros.codigos)
+                ? [...new Set(modal.secciones.riesgo.filtros.codigos.map(codigo => String(codigo).trim()).filter(Boolean))]
                 : [];
-            const codigosEstadisticas = Array.isArray(this.modalExportar.secciones.estadisticas.filtros.codigos)
-                ? [...new Set(this.modalExportar.secciones.estadisticas.filtros.codigos.map(codigo => String(codigo).trim()).filter(Boolean))]
+            const codigosEstadisticas = Array.isArray(modal.secciones.estadisticas.filtros.codigos)
+                ? [...new Set(modal.secciones.estadisticas.filtros.codigos.map(codigo => String(codigo).trim()).filter(Boolean))]
                 : [];
 
-            const payload = {
+            return {
                 contrato: 'exportacion-unificada',
                 orden: ['ponderacion', 'riesgo', 'estadisticas'],
                 comunes: {
@@ -635,7 +738,7 @@ function dashboard() {
                     {
                         clave: 'ponderacion',
                         filtros: {
-                            ...this.modalExportar.secciones.ponderacion.filtros,
+                            ...modal.secciones.ponderacion.filtros,
                             fechaIni,
                             fechaFin,
                             pesoHoras,
@@ -645,7 +748,7 @@ function dashboard() {
                     {
                         clave: 'riesgo',
                         filtros: {
-                            ...this.modalExportar.secciones.riesgo.filtros,
+                            ...modal.secciones.riesgo.filtros,
                             fechaIni,
                             fechaFin,
                             codigo: codigosRiesgo.join(','),
@@ -655,7 +758,7 @@ function dashboard() {
                     {
                         clave: 'estadisticas',
                         filtros: {
-                            ...this.modalExportar.secciones.estadisticas.filtros,
+                            ...modal.secciones.estadisticas.filtros,
                             fechaIni,
                             fechaFin,
                             codigo: codigosEstadisticas.join(','),
@@ -664,10 +767,14 @@ function dashboard() {
                     },
                 ],
             };
+        },
+
+        enviarPayloadExportacion({ endpoint, payload }) {
+            if (!endpoint || !payload) return;
 
             const form = document.createElement('form');
             form.method = 'POST';
-            form.action = 'api/exportar_excel.php';
+            form.action = endpoint;
             form.target = '_blank';
             form.style.display = 'none';
 
@@ -680,57 +787,401 @@ function dashboard() {
             document.body.appendChild(form);
             form.submit();
             form.remove();
+        },
+
+        normalizarMimeImagenPdf(mimeImagen) {
+            return mimeImagen === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+        },
+
+        normalizarCalidadImagenPdf(calidadImagen) {
+            const calidad = Number(calidadImagen);
+            if (!Number.isFinite(calidad)) return 0.92;
+            if (calidad < 0.1) return 0.1;
+            if (calidad > 1) return 1;
+            return Number(calidad.toFixed(2));
+        },
+
+        capturarImagenGraficaPdf(grafica, mimeImagen, calidadImagen) {
+            if (!grafica?.canvas) return '';
+
+            const mime = this.normalizarMimeImagenPdf(mimeImagen);
+            const calidad = this.normalizarCalidadImagenPdf(calidadImagen);
+            try {
+                return grafica.canvas.toDataURL(mime, calidad);
+            } catch (err) {
+                console.warn('No se pudo exportar la imagen de la grafica con el formato indicado:', err);
+                return grafica.canvas.toDataURL('image/png');
+            }
+        },
+
+        construirFilasTablaEstadisticasPdf(tipo) {
+            const clave = tipo === 'uptime' ? 'uptime' : 'downtime';
+            const bins = Array.isArray(this.datosEstadisticas?.[clave]?.bins) ? this.datosEstadisticas[clave].bins : [];
+
+            return bins.map((bin, indice) => ({
+                indice: indice + 1,
+                inicio: Number(bin.inicio || 0),
+                fin: Number(bin.fin || 0),
+                frecuencia: Number(bin.frecuencia || 0),
+            }));
+        },
+
+        construirSeccionesReportePdf(opcionesPdf = {}) {
+            const incluirGraficas = opcionesPdf.incluirGraficas !== false;
+            const mimeImagen = this.normalizarMimeImagenPdf(opcionesPdf.mimeImagen);
+            const calidadImagen = this.normalizarCalidadImagenPdf(opcionesPdf.calidadImagen);
+
+            const capturaOCanvas = (clave, chart) => {
+                if (!incluirGraficas) return '';
+                // Si el canvas del DOM está visible, captura desde el chart en vivo.
+                const ids = { ponderacion: 'chart-ponderacion', riesgo: 'chart-riesgo', tendencia: 'chart-tendencia', uptime_vs_downtime: 'chart-uptime' };
+                const id = ids[clave];
+                const canvas = id ? document.getElementById(id) : null;
+                const rect = canvas?.getBoundingClientRect();
+                if (chart?.canvas && rect && rect.width > 0) {
+                    return this.capturarImagenGraficaPdf(chart, mimeImagen, calidadImagen);
+                }
+                // Si no, usa la imagen offscreen precalculada.
+                const offscreen = { ponderacion: this._imgPonderacionOffscreen, riesgo: this._imgRiesgoOffscreen, tendencia_mes: this._imgTendenciaMesOffscreen, tendencia_semana: this._imgTendenciaSemanaOffscreen, tendencia_dia: this._imgTendenciaDiaOffscreen, uptime_vs_downtime: this._imgUptimeVsDowntimeOffscreen };
+                return offscreen[clave] || '';
+            };
+
+            const graficas = [
+                { clave: 'ponderacion', titulo: this.tituloGrafica('ponderacion', 'Top de equipos de tiempos muertos'), imagen: capturaOCanvas('ponderacion', this.charts.ponderacion) },
+                { clave: 'riesgo', titulo: this.tituloGrafica('riesgo', 'Riesgo', { incluirTm: false }), imagen: capturaOCanvas('riesgo', this.charts.riesgo) },
+                { clave: 'tendencia_mes', titulo: this.tituloGrafica('tendencia', 'Tendencia por Mes'), imagen: capturaOCanvas('tendencia_mes', null) },
+                { clave: 'tendencia_semana', titulo: this.tituloGrafica('tendencia', 'Tendencia por Semana'), imagen: capturaOCanvas('tendencia_semana', null) },
+                { clave: 'tendencia_dia', titulo: this.tituloGrafica('tendencia', 'Tendencia por Dia'), imagen: capturaOCanvas('tendencia_dia', null) },
+                { clave: 'uptime_vs_downtime', titulo: this.tituloGrafica('tendencia', this.tituloUptimeReincidencia()), imagen: capturaOCanvas('uptime_vs_downtime', this.charts.uptimeVsDowntime) },
+            ].map(item => ({ ...item, mimeImagen, incluida: Boolean(item.imagen) }));
+
+            const tablaDowntime = this.construirFilasTablaEstadisticasPdf('downtime');
+            const tablaUptime = this.construirFilasTablaEstadisticasPdf('uptime');
+
+            return {
+                graficas,
+                tablas: {
+                    estadisticas: {
+                        downtime: { filas: tablaDowntime, totalFrecuencia: tablaDowntime.reduce((s, f) => s + Number(f.frecuencia || 0), 0) },
+                        uptime: { filas: tablaUptime, totalFrecuencia: tablaUptime.reduce((s, f) => s + Number(f.frecuencia || 0), 0) },
+                    },
+                },
+            };
+        },
+
+        crearCanvasOffscreen(ancho = 900, alto = 450) {
+            const canvas = document.createElement('canvas');
+            canvas.width = ancho;
+            canvas.height = alto;
+            return canvas;
+        },
+
+        async renderizarPonderacionOffscreen(datos, mime, calidad) {
+            if (!datos?.length) return '';
+            const canvas = this.crearCanvasOffscreen();
+            const chart = new Chart(canvas.getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: datos.map(d => `${d.Planta} - ${d.Equipo}`),
+                    datasets: [{ label: 'Ponderación', data: datos.map(d => d.Ponderacion), backgroundColor: '#f08080' }],
+                },
+                options: { indexAxis: 'y', responsive: false, animation: false,
+                    scales: { x: { title: { display: true, text: 'Ponderacion (indice)' } }, y: { title: { display: true, text: 'Equipo' } } } },
+            });
+            const img = canvas.toDataURL(mime, calidad);
+            chart.destroy();
+            return img;
+        },
+
+        async renderizarRiesgoOffscreen(datos, mime, calidad) {
+            if (!datos?.length) return '';
+            const canvas = this.crearCanvasOffscreen();
+            const chart = new Chart(canvas.getContext('2d'), {
+                type: 'scatter',
+                data: {
+                    datasets: [{
+                        label: 'TM',
+                        data: datos.map(d => ({ x: parseFloat(d.TotalHoras), y: parseInt(d.TotalEventos) })),
+                        backgroundColor: '#dc2626', pointRadius: 8,
+                    }],
+                },
+                options: { responsive: false, animation: false,
+                    scales: { x: { title: { display: true, text: 'Horas de downtime' } }, y: { title: { display: true, text: 'Número de Eventos' } } } },
+            });
+            const img = canvas.toDataURL(mime, calidad);
+            chart.destroy();
+            return img;
+        },
+
+        async renderizarTendenciaOffscreen(datos, mime, calidad) {
+            if (!datos?.length) return '';
+            const codigoActual = this.obtenerCodigoSeleccionado();
+            const canvas = this.crearCanvasOffscreen();
+            const chart = new Chart(canvas.getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: datos.map(d => d.EtiquetaPeriodo ?? d.NombreMes ?? d.ClavePeriodo ?? ''),
+                    datasets: [{ label: `Downtime - ${codigoActual.codigo}`, data: datos.map(d => Number(d.TotalHoras ?? 0)), backgroundColor: '#3498db' }],
+                },
+                options: { responsive: false, animation: false,
+                    scales: { x: { title: { display: true, text: 'Periodo' } }, y: { beginAtZero: true, title: { display: true, text: 'Horas de downtime' } } } },
+            });
+            const img = canvas.toDataURL(mime, calidad);
+            chart.destroy();
+            return img;
+        },
+
+        async renderizarUptimeVsDowntimeOffscreen(datos, mime, calidad) {
+            if (!datos?.length) return '';
+            const codigoActual = this.obtenerCodigoSeleccionado();
+            const mesesMap = new Map();
+            for (const fila of datos) {
+                if (!mesesMap.has(Number(fila.Mes))) mesesMap.set(Number(fila.Mes), fila.NombreMes);
+            }
+            const meses = [...mesesMap.entries()].sort((a, b) => a[0] - b[0]).map(([mes, nombreMes]) => ({ mes, nombreMes }));
+            const codigos = [...new Set(datos.map(r => r.Codigo))];
+            const anioActual = new Date().getFullYear();
+            const porCodigo = new Map();
+            for (const c of codigos) porCodigo.set(c, new Array(meses.length).fill(0));
+            const downtimePorMes = new Array(meses.length).fill(0);
+            for (let i = 0; i < meses.length; i++) {
+                for (const fila of datos.filter(r => Number(r.Mes) === meses[i].mes)) {
+                    const v = Number(fila.TotalHoras) || 0;
+                    porCodigo.get(fila.Codigo)[i] = v;
+                    downtimePorMes[i] += v;
+                }
+            }
+            const uptimePorMes = meses.map((m, i) => (new Date(anioActual, m.mes, 0).getDate() * 24) - downtimePorMes[i]);
+            const codigoSel = codigoActual.codigo;
+            const datasets = [
+                { label: 'Uptime', data: uptimePorMes, stack: 'tiempo', backgroundColor: 'rgba(34,197,94,0.75)' },
+                ...(codigoSel ? [{ label: `TM ${codigoSel}`, data: porCodigo.get(codigoSel) || [], stack: 'tiempo', backgroundColor: '#f97316' }] : []),
+                { label: 'Otros TM', data: meses.map((_, i) => codigos.filter(c => c !== codigoSel).reduce((s, c) => s + (porCodigo.get(c)[i] || 0), 0)), stack: 'tiempo', backgroundColor: 'rgba(239,68,68,0.65)' },
+            ];
+            const canvas = this.crearCanvasOffscreen();
+            const chart = new Chart(canvas.getContext('2d'), {
+                type: 'bar',
+                data: { labels: meses.map(m => m.nombreMes), datasets },
+                options: { responsive: false, animation: false,
+                    scales: { x: { stacked: true, title: { display: true, text: 'Mes' } }, y: { stacked: true, beginAtZero: true, title: { display: true, text: 'Horas por mes' } } } },
+            });
+            const img = canvas.toDataURL(mime, calidad);
+            chart.destroy();
+            return img;
+        },
+
+        async cargarGraficasParaReporte(opcionesPdf) {
+            const incluirGraficas = opcionesPdf.incluirGraficas !== false;
+            if (!incluirGraficas) return;
+
+            const mime = this.normalizarMimeImagenPdf(opcionesPdf.mimeImagen);
+            const calidad = this.normalizarCalidadImagenPdf(opcionesPdf.calidadImagen);
+
+            // Lee los filtros del modal, no del dashboard principal
+            const modal = this.modalExportarReporte;
+            const fechaIni    = modal.comunes?.fechaIni  || '';
+            const fechaFin    = modal.comunes?.fechaFin  || '';
+            const pesoHoras   = this.normalizarPeso(modal.comunes?.pesoHoras);
+            const pesoEventos = Number((1 - pesoHoras).toFixed(2));
+            const fPond  = modal.secciones?.ponderacion?.filtros  || {};
+            const fRiesg = modal.secciones?.riesgo?.filtros       || {};
+            const fEstad = modal.secciones?.estadisticas?.filtros || {};
+
+            const plantaPond  = fPond.planta      || '';
+            const equipoPond  = fPond.equipo      || '';
+            const progPond    = fPond.programado  || '';
+            const plantaRiesg = fRiesg.planta     || '';
+            const equipoRiesg = fRiesg.equipo     || '';
+            const progRiesg   = fRiesg.programado || '';
+            const plantaEstad = fEstad.planta     || '';
+            const equipoEstad = fEstad.equipo     || '';
+            const progEstad   = fEstad.programado || '';
+            const codigosEstad = Array.isArray(fEstad.codigos) && fEstad.codigos.length > 0
+                ? fEstad.codigos.join(',')
+                : (fEstad.codigo || '');
+
+            const tieneFechas      = Boolean(fechaIni && fechaFin);
+            const tienePlantaRiesg = Boolean(plantaRiesg && equipoRiesg);
+            const tienePlantaEstad = Boolean(plantaEstad && equipoEstad);
+
+            // Ponderacion
+            if (tieneFechas) {
+                const params = new URLSearchParams({ fechaIni, fechaFin, pesoHoras, pesoEventos });
+                if (plantaPond)  params.set('planta',     plantaPond);
+                if (equipoPond)  params.set('equipo',     equipoPond);
+                if (progPond)    params.set('programado', progPond);
+                const res = await fetch(`api/ponderacion.php?${params}`);
+                if (res.ok) {
+                    const datos = await res.json();
+                    this._imgPonderacionOffscreen = await this.renderizarPonderacionOffscreen(datos, mime, calidad);
+                }
+            }
+
+            // Riesgo
+            if (tieneFechas && tienePlantaRiesg) {
+                const params = new URLSearchParams({ fechaIni, fechaFin });
+                params.set('planta', plantaRiesg);
+                params.set('equipo', equipoRiesg);
+                if (progRiesg) params.set('programado', progRiesg);
+                const res = await fetch(`api/riesgo.php?${params}`);
+                if (res.ok) {
+                    const datos = await res.json();
+                    this._imgRiesgoOffscreen = await this.renderizarRiesgoOffscreen(datos, mime, calidad);
+                }
+            }
+
+            // Tendencia, Uptime vs Downtime y Estadisticas
+            if (tieneFechas && tienePlantaEstad && codigosEstad) {
+                const paramsBase = new URLSearchParams({ fechaIni, fechaFin });
+                paramsBase.set('codigo', codigosEstad);
+                if (plantaEstad) paramsBase.set('planta',     plantaEstad);
+                if (equipoEstad) paramsBase.set('equipo',     equipoEstad);
+                if (progEstad)   paramsBase.set('programado', progEstad);
+
+                const paramsTendMes = new URLSearchParams(paramsBase);
+                paramsTendMes.set('periodo', 'mes');
+                const paramsTendSemana = new URLSearchParams(paramsBase);
+                paramsTendSemana.set('periodo', 'semana');
+                const paramsTendDia = new URLSearchParams(paramsBase);
+                paramsTendDia.set('periodo', 'dia');
+
+                const [resTendMes, resTendSemana, resTendDia, resUvD, resDt, resUt] = await Promise.all([
+                    fetch(`api/tendencia.php?${paramsTendMes}`),
+                    fetch(`api/tendencia.php?${paramsTendSemana}`),
+                    fetch(`api/tendencia.php?${paramsTendDia}`),
+                    fetch(`api/uptime_vs_downtime.php?${paramsBase}`),
+                    fetch(`api/estadisticas_downtime.php?${paramsBase}`),
+                    fetch(`api/estadisticas_uptime.php?${paramsBase}`),
+                ]);
+
+                if (resTendMes.ok) {
+                    const datos = await resTendMes.json();
+                    this._imgTendenciaMesOffscreen = await this.renderizarTendenciaOffscreen(datos, mime, calidad);
+                }
+                if (resTendSemana.ok) {
+                    const datos = await resTendSemana.json();
+                    this._imgTendenciaSemanaOffscreen = await this.renderizarTendenciaOffscreen(datos, mime, calidad);
+                }
+                if (resTendDia.ok) {
+                    const datos = await resTendDia.json();
+                    this._imgTendenciaDiaOffscreen = await this.renderizarTendenciaOffscreen(datos, mime, calidad);
+                }
+                if (resUvD.ok) {
+                    const datos = await resUvD.json();
+                    this._imgUptimeVsDowntimeOffscreen = await this.renderizarUptimeVsDowntimeOffscreen(datos, mime, calidad);
+                }
+                if (resDt.ok && resUt.ok) {
+                    const [dataDt, dataUt] = await Promise.all([resDt.json(), resUt.json()]);
+                    if (!dataDt.error && !dataUt.error) {
+                        this.datosEstadisticas = { downtime: dataDt, uptime: dataUt };
+                    }
+                }
+            }
+        },
+
+        async exportarReporteDesdeModal() {
+            if (!this.modalExportarReporte.abierto || !this.modalExportarReporte.secciones) return;
+
+            const payloadBase = this.construirPayloadExportacionBase('reporte');
+            if (!payloadBase) return;
+
+            const opcionesPdf = {
+                incluirGraficas: this.modalExportarReporte.opcionesPdf?.incluirGraficas !== false,
+                calidadImagen: this.normalizarCalidadImagenPdf(this.modalExportarReporte.opcionesPdf?.calidadImagen),
+                mimeImagen: this.normalizarMimeImagenPdf(this.modalExportarReporte.opcionesPdf?.mimeImagen),
+            };
+
+            await this.cargarGraficasParaReporte(opcionesPdf);
+
+            const payload = {
+                ...payloadBase,
+                contrato: 'exportacion-unificada',
+                endpoint: 'api/exportar_reporte',
+                orden: ['ponderacion', 'riesgo', 'tendencia', 'uptime_vs_downtime', 'estadisticas'],
+                opcionesPdf,
+                seccionesPdf: this.construirSeccionesReportePdf(opcionesPdf),
+            };
+
+            this.enviarPayloadExportacion({
+                endpoint: 'api/exportar_reporte.php',
+                payload,
+            });
+
+            this.cerrarModalExportarReporte();
+        },
+
+        // Arma el payload y envía el CSV al endpoint de exportación.
+        descargarCsvDesdeModal(){
+            if (!this.modalExportar.abierto || !this.modalExportar.secciones) return;
+
+            const payload = this.construirPayloadExportacionBase('csv');
+            if (!payload) return;
+
+            this.enviarPayloadExportacion({
+                endpoint: 'api/exportar_excel.php',
+                payload,
+            });
 
             this.cerrarModalExportar();
 
         },
 
         // Devuelve los filtros de una sección mezclando el rango común de fechas.
-        obtenerFiltrosSeccionExportacion(claveSeccion) {
-            const filtros = this.modalExportar.secciones?.[claveSeccion]?.filtros || {};
+        obtenerFiltrosSeccionExportacion(claveSeccion, tipoModal = 'csv') {
+            const modal = this.obtenerModalExportacion(tipoModal);
+            const filtros = modal?.secciones?.[claveSeccion]?.filtros || {};
             return {
                 ...filtros,
-                fechaIni: this.modalExportar.comunes?.fechaIni || filtros.fechaIni || '',
-                fechaFin: this.modalExportar.comunes?.fechaFin || filtros.fechaFin || '',
+                fechaIni: modal?.comunes?.fechaIni || filtros.fechaIni || '',
+                fechaFin: modal?.comunes?.fechaFin || filtros.fechaFin || '',
             };
         },
 
         // Mantiene el peso de horas normalizado dentro del modal de exportación.
-        actualizarPesoHorasExportacion() {
-            const comunes = this.modalExportar.comunes;
+        actualizarPesoHorasExportacion(tipoModal = 'csv') {
+            const modal = this.obtenerModalExportacion(tipoModal);
+            const comunes = modal?.comunes;
+            if (!comunes) return;
             comunes.pesoHoras = this.normalizarPeso(comunes.pesoHoras);
             comunes.pesoEventos = Number((1 - comunes.pesoHoras).toFixed(2));
         },
 
         // Mantiene el peso de eventos normalizado dentro del modal de exportación.
-        actualizarPesoEventosExportacion() {
-            const comunes = this.modalExportar.comunes;
+        actualizarPesoEventosExportacion(tipoModal = 'csv') {
+            const modal = this.obtenerModalExportacion(tipoModal);
+            const comunes = modal?.comunes;
+            if (!comunes) return;
             comunes.pesoEventos = this.normalizarPeso(comunes.pesoEventos);
             comunes.pesoHoras = Number((1 - comunes.pesoEventos).toFixed(2));
         },
 
         // Copia el rango de fechas del modal a cada sección exportable.
-        async onCambioFechaExportacion() {
-            this.modalExportar.secciones.ponderacion.filtros.fechaIni = this.modalExportar.comunes.fechaIni;
-            this.modalExportar.secciones.ponderacion.filtros.fechaFin = this.modalExportar.comunes.fechaFin;
-            this.modalExportar.secciones.riesgo.filtros.fechaIni = this.modalExportar.comunes.fechaIni;
-            this.modalExportar.secciones.riesgo.filtros.fechaFin = this.modalExportar.comunes.fechaFin;
-            this.modalExportar.secciones.estadisticas.filtros.fechaIni = this.modalExportar.comunes.fechaIni;
-            this.modalExportar.secciones.estadisticas.filtros.fechaFin = this.modalExportar.comunes.fechaFin;
+        async onCambioFechaExportacion(tipoModal = 'csv') {
+            const modal = this.obtenerModalExportacion(tipoModal);
+            if (!modal?.secciones || !modal?.comunes) return;
+
+            modal.secciones.ponderacion.filtros.fechaIni = modal.comunes.fechaIni;
+            modal.secciones.ponderacion.filtros.fechaFin = modal.comunes.fechaFin;
+            modal.secciones.riesgo.filtros.fechaIni = modal.comunes.fechaIni;
+            modal.secciones.riesgo.filtros.fechaFin = modal.comunes.fechaFin;
+            modal.secciones.estadisticas.filtros.fechaIni = modal.comunes.fechaIni;
+            modal.secciones.estadisticas.filtros.fechaFin = modal.comunes.fechaFin;
 
             await Promise.all([
-                this.cargarOpcionesExportacionSeccion('ponderacion'),
-                this.cargarOpcionesExportacionSeccion('riesgo'),
-                this.cargarOpcionesExportacionSeccion('estadisticas'),
-                this.cargarOpcionesCodigosExportacion('riesgo'),
-                this.cargarOpcionesCodigosExportacion('estadisticas'),
+                this.cargarOpcionesExportacionSeccion('ponderacion', tipoModal),
+                this.cargarOpcionesExportacionSeccion('riesgo', tipoModal),
+                this.cargarOpcionesExportacionSeccion('estadisticas', tipoModal),
+                this.cargarOpcionesCodigosExportacion('riesgo', tipoModal),
+                this.cargarOpcionesCodigosExportacion('estadisticas', tipoModal),
             ]);
         },
 
         // Carga las opciones de equipos de una sección del modal.
-        async cargarOpcionesExportacionSeccion(claveSeccion) {
+        async cargarOpcionesExportacionSeccion(claveSeccion, tipoModal = 'csv') {
+            const modal = this.obtenerModalExportacion(tipoModal);
+            if (!modal) return;
             try {
-                const filtros = this.obtenerFiltrosSeccionExportacion(claveSeccion);
+                const filtros = this.obtenerFiltrosSeccionExportacion(claveSeccion, tipoModal);
                 const params = new URLSearchParams();
                 if (filtros.planta) params.set('planta', filtros.planta);
                 if (filtros.fechaFin) params.set('fechaFin', filtros.fechaFin);
@@ -740,26 +1191,28 @@ function dashboard() {
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const equipos = await res.json();
 
-                if (!this.modalExportar.opciones[claveSeccion]) {
-                    this.modalExportar.opciones[claveSeccion] = {};
+                if (!modal.opciones[claveSeccion]) {
+                    modal.opciones[claveSeccion] = {};
                 }
 
-                this.modalExportar.opciones[claveSeccion].equipos = Array.isArray(equipos) ? equipos : [];
+                modal.opciones[claveSeccion].equipos = Array.isArray(equipos) ? equipos : [];
             } catch (err) {
                 console.error('Error cargando equipos para exportacion:', err);
-                if (this.modalExportar.opciones[claveSeccion]) {
-                    this.modalExportar.opciones[claveSeccion].equipos = [];
+                if (modal.opciones[claveSeccion]) {
+                    modal.opciones[claveSeccion].equipos = [];
                 }
             }
         },
 
         // Carga los códigos disponibles para una sección del modal.
-        async cargarOpcionesCodigosExportacion(claveSeccion) {
+        async cargarOpcionesCodigosExportacion(claveSeccion, tipoModal = 'csv') {
+            const modal = this.obtenerModalExportacion(tipoModal);
+            if (!modal) return;
             try {
-                const filtros = this.modalExportar.secciones?.[claveSeccion]?.filtros;
+                const filtros = modal.secciones?.[claveSeccion]?.filtros;
                 if (!filtros) return;
 
-                const consulta = this.obtenerFiltrosSeccionExportacion(claveSeccion);
+                const consulta = this.obtenerFiltrosSeccionExportacion(claveSeccion, tipoModal);
                 const params = new URLSearchParams();
 
                 if (consulta.planta) params.set('planta', consulta.planta);
@@ -773,22 +1226,23 @@ function dashboard() {
 
                 const lista = await res.json();
 
-                if (!this.modalExportar.opciones[claveSeccion]) {
-                    this.modalExportar.opciones[claveSeccion] = {};
+                if (!modal.opciones[claveSeccion]) {
+                    modal.opciones[claveSeccion] = {};
                 }
 
-                this.modalExportar.opciones[claveSeccion].codigos = Array.isArray(lista) ? lista : [];
+                modal.opciones[claveSeccion].codigos = Array.isArray(lista) ? lista : [];
             } catch (err) {
                 console.error('Error cargando codigos para exportacion:', err);
-                if (this.modalExportar.opciones[claveSeccion]) {
-                    this.modalExportar.opciones[claveSeccion].codigos = [];
+                if (modal.opciones[claveSeccion]) {
+                    modal.opciones[claveSeccion].codigos = [];
                 }
             }
         },
 
         // Recompone el código principal a partir de la lista de chips.
-        refrescarCodigoPrincipalExportacion(claveSeccion){
-            const filtros = this.modalExportar.secciones?.[claveSeccion]?.filtros;
+        refrescarCodigoPrincipalExportacion(claveSeccion, tipoModal = 'csv'){
+            const modal = this.obtenerModalExportacion(tipoModal);
+            const filtros = modal?.secciones?.[claveSeccion]?.filtros;
             if (!filtros) return;
 
             filtros.codigos = Array.isArray(filtros.codigos) ? [...new Set(filtros.codigos)] : [];
@@ -796,11 +1250,12 @@ function dashboard() {
         },
 
         // Agrega o reemplaza un código en la sección exportable.
-        seleccionarCodigoExportacion(claveSeccion, codigo){
-            const filtros = this.modalExportar.secciones?.[claveSeccion]?.filtros;
+        seleccionarCodigoExportacion(claveSeccion, codigo, tipoModal = 'csv'){
+            const modal = this.obtenerModalExportacion(tipoModal);
+            const filtros = modal?.secciones?.[claveSeccion]?.filtros;
             if (!filtros) return;
 
-            const opciones = this.modalExportar.opciones?.[claveSeccion]?.codigos || [];
+            const opciones = modal?.opciones?.[claveSeccion]?.codigos || [];
             if (codigo === '__TODOS__') {
                 filtros.codigos = opciones.map(item => item.Codigo).filter(Boolean);
             } else if (codigo) {
@@ -813,55 +1268,57 @@ function dashboard() {
                 filtros.codigos = [];
             }
 
-            this.refrescarCodigoPrincipalExportacion(claveSeccion);
+            this.refrescarCodigoPrincipalExportacion(claveSeccion, tipoModal);
         },
 
         // Maneja el cambio del select de códigos dentro del modal.
-        onCambioCodigoExportacion(claveSeccion, selectOrValue){
-            const filtros = this.modalExportar.secciones?.[claveSeccion]?.filtros;
+        onCambioCodigoExportacion(claveSeccion, selectOrValue, tipoModal = 'csv'){
+            const modal = this.obtenerModalExportacion(tipoModal);
+            const filtros = modal?.secciones?.[claveSeccion]?.filtros;
             const valor = String(selectOrValue || '').trim();
 
             if (!filtros) return;
 
             if (valor === '__TODOS__') {
-                this.seleccionarCodigoExportacion(claveSeccion, '__TODOS__');
+                this.seleccionarCodigoExportacion(claveSeccion, '__TODOS__', tipoModal);
             } else if (valor) {
-                this.seleccionarCodigoExportacion(claveSeccion, valor);
+                this.seleccionarCodigoExportacion(claveSeccion, valor, tipoModal);
             } else {
                 filtros.codigos = [];
                 filtros.codigo = '';
             }
 
-            this.refrescarCodigoPrincipalExportacion(claveSeccion);
+            this.refrescarCodigoPrincipalExportacion(claveSeccion, tipoModal);
         },
 
         // Elimina un código del conjunto exportable de una sección.
-        quitarCodigoExportacion(claveSeccion, codigo) {
-            const filtros = this.modalExportar.secciones?.[claveSeccion]?.filtros;
+        quitarCodigoExportacion(claveSeccion, codigo, tipoModal = 'csv') {
+            const modal = this.obtenerModalExportacion(tipoModal);
+            const filtros = modal?.secciones?.[claveSeccion]?.filtros;
             if (!filtros) return;
 
             filtros.codigos = (Array.isArray(filtros.codigos) ? filtros.codigos : []).filter(item => item !== codigo);
-            this.refrescarCodigoPrincipalExportacion(claveSeccion);
+            this.refrescarCodigoPrincipalExportacion(claveSeccion, tipoModal);
         },
 
         // Recarga filtros dependientes cuando cambia la planta dentro del modal.
-        async onCambioPlantaExportacion(claveSeccion) {
-            await this.cargarOpcionesExportacionSeccion(claveSeccion);
+        async onCambioPlantaExportacion(claveSeccion, tipoModal = 'csv') {
+            await this.cargarOpcionesExportacionSeccion(claveSeccion, tipoModal);
             if (claveSeccion === 'riesgo') {
-                await this.cargarOpcionesCodigosExportacion(claveSeccion);
+                await this.cargarOpcionesCodigosExportacion(claveSeccion, tipoModal);
             }
             if (claveSeccion === 'estadisticas') {
-                await this.cargarOpcionesCodigosExportacion(claveSeccion);
+                await this.cargarOpcionesCodigosExportacion(claveSeccion, tipoModal);
             }
         },
 
         // Recarga códigos cuando cambia el equipo dentro del modal.
-        async onCambioEquipoExportacion(claveSeccion) {
+        async onCambioEquipoExportacion(claveSeccion, tipoModal = 'csv') {
             if (claveSeccion === 'riesgo') {
-                await this.cargarOpcionesCodigosExportacion(claveSeccion);
+                await this.cargarOpcionesCodigosExportacion(claveSeccion, tipoModal);
             }
             if (claveSeccion === 'estadisticas') {
-                await this.cargarOpcionesCodigosExportacion(claveSeccion);
+                await this.cargarOpcionesCodigosExportacion(claveSeccion, tipoModal);
             }
         },
 
@@ -949,7 +1406,7 @@ function dashboard() {
             // Vuelve a pedir equipos y códigos porque la planta cambia el universo de opciones disponibles.
             this.cargarOpcionesEquipos();
             this.cargarOpcionesCodigos();
-            if (this.modalExportar?.abierto) this.sincronizarModalExportacionDrilldown();
+            if (this.hayModalExportacionAbierto()) this.sincronizarModalExportacionDrilldown();
             this.aplicarFiltros();
         },
 
@@ -963,13 +1420,13 @@ function dashboard() {
             this.seleccion.descripcion = null;
             // Vuelve a pedir códigos porque el equipo ya reduce el conjunto que tiene sentido mostrar.
             this.cargarOpcionesCodigos();
-            if (this.modalExportar?.abierto) this.sincronizarModalExportacionDrilldown();
+            if (this.hayModalExportacionAbierto()) this.sincronizarModalExportacionDrilldown();
             this.aplicarFiltros();
         },
 
         // Reaplica el filtro cuando cambia el estado de programado.
         onCambioProgramado() {
-            if (this.modalExportar?.abierto) this.sincronizarModalExportacionDrilldown();
+            if (this.hayModalExportacionAbierto()) this.sincronizarModalExportacionDrilldown();
             this.aplicarFiltros();
         },
 
@@ -1018,7 +1475,7 @@ function dashboard() {
                 select.value = '';
             }
 
-            if (this.modalExportar?.abierto) this.sincronizarModalExportacionDrilldown();
+            if (this.hayModalExportacionAbierto()) this.sincronizarModalExportacionDrilldown();
             if (esRiesgo) {
                 this.cargarRiesgo(false);
                 return;
@@ -1033,7 +1490,7 @@ function dashboard() {
             this.seleccion.codigo = null;
             this.seleccion.descripcion = null;
             this.chipsCodigosAbiertos = false;
-            if (this.modalExportar?.abierto) this.sincronizarModalExportacionDrilldown();
+            if (this.hayModalExportacionAbierto()) this.sincronizarModalExportacionDrilldown();
         },
 
         async limpiarCodigosTM() {
@@ -1081,6 +1538,11 @@ function dashboard() {
                 this.modalExportar.comunes.fechaFin = '';
             }
 
+            if (this.modalExportarReporte?.comunes) {
+                this.modalExportarReporte.comunes.fechaIni = '';
+                this.modalExportarReporte.comunes.fechaFin = '';
+            }
+
             if (this.modalExportar?.secciones?.riesgo?.filtros){
                 this.modalExportar.secciones.riesgo.filtros.codigos = [];
                 this.modalExportar.secciones.riesgo.filtros.codigo = '';
@@ -1088,6 +1550,15 @@ function dashboard() {
             if(this.modalExportar?.secciones?.estadisticas?.filtros){
                 this.modalExportar.secciones.estadisticas.filtros.codigos = [];
                 this.modalExportar.secciones.estadisticas.filtros.codigo = '';
+            }
+
+            if (this.modalExportarReporte?.secciones?.riesgo?.filtros) {
+                this.modalExportarReporte.secciones.riesgo.filtros.codigos = [];
+                this.modalExportarReporte.secciones.riesgo.filtros.codigo = '';
+            }
+            if (this.modalExportarReporte?.secciones?.estadisticas?.filtros) {
+                this.modalExportarReporte.secciones.estadisticas.filtros.codigos = [];
+                this.modalExportarReporte.secciones.estadisticas.filtros.codigo = '';
             }
 
             this.datosRiesgo = [];
@@ -1118,7 +1589,7 @@ function dashboard() {
                 this.mensajeVista = this.obtenerMensajeFiltrosRequeridos(this.vistaActiva);
             }
 
-            if (this.modalExportar?.abierto) this.sincronizarModalExportacionDrilldown();
+            if (this.hayModalExportacionAbierto()) this.sincronizarModalExportacionDrilldown();
         },
 
         // Vuelve al menú principal y deja la pantalla en estado inicial.
@@ -1156,7 +1627,7 @@ function dashboard() {
         async aplicarPesos() {
             this.actualizarPesoEventos();
 
-            if (this.modalExportar?.abierto) this.sincronizarModalExportacionDrilldown();
+            if (this.hayModalExportacionAbierto()) this.sincronizarModalExportacionDrilldown();
 
             if (this.vistaActiva === 'ponderacion') {
                 await this.cargarPonderacion();
@@ -1388,6 +1859,11 @@ function dashboard() {
 
         opcionesCodigosParaExportacion(claveSeccion, incluirTodos = false) {
             const lista = this.modalExportar?.opciones?.[claveSeccion]?.codigos || [];
+            return this.normalizarOpcionesCodigos(lista, incluirTodos, 'Todos los TM');
+        },
+
+        opcionesCodigosParaExportacionReporte(claveSeccion, incluirTodos = false) {
+            const lista = this.modalExportarReporte?.opciones?.[claveSeccion]?.codigos || [];
             return this.normalizarOpcionesCodigos(lista, incluirTodos, 'Todos los TM');
         },
 

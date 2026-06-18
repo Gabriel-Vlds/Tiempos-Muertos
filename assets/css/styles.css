@@ -178,6 +178,7 @@ body {
 .controles button,
 .breadcrumb button,
 #boton-exportar,
+#boton-exportar-reporte,
 .acciones-codigo button,
 .modal-exportar .panel-filtros__acciones button,
 .grafica-card { transition: transform 120ms ease, background-color 120ms ease, color 120ms ease, border-color 120ms ease; }
@@ -188,12 +189,14 @@ body {
 .controles button,
 .breadcrumb button,
 #boton-exportar,
+#boton-exportar-reporte,
 .acciones-codigo button,
 .modal-exportar .panel-filtros__acciones button {
     font-family: var(--font-body);
 }
 
 #boton-exportar,
+#boton-exportar-reporte,
 .boton-secundario {
     min-width: 10rem;
     min-height: 2.2rem;
@@ -231,10 +234,12 @@ body {
 }
 
 .dashboard-header #boton-exportar,
+.dashboard-header #boton-exportar-reporte,
 .dashboard-header .boton-secundario {
     margin-top: 0;
 }
-#boton-exportar{
+#boton-exportar,
+#boton-exportar-reporte{
     background: #1b1b1b;
     color: #f5f5f5;
     border: none;
@@ -246,7 +251,8 @@ body {
     margin-top: 0.15rem;
 }
 
-#boton-exportar:hover{
+#boton-exportar:hover,
+#boton-exportar-reporte:hover{
     background: #f08080;
 }
 
@@ -1816,6 +1822,7 @@ input[type="range"]::-moz-range-thumb {
 .controles button:hover,
 .breadcrumb button:hover,
 #boton-exportar:hover,
+#boton-exportar-reporte:hover,
 .acciones-codigo button:hover,
 .modal-exportar .panel-filtros__acciones button:hover,
 .boton-secundario:hover,
@@ -1838,7 +1845,8 @@ input[type="range"]::-moz-range-thumb {
 .controles button,
 .breadcrumb button,
 .modal-exportar button,
-#boton-exportar {
+#boton-exportar,
+#boton-exportar-reporte {
     font-family: var(--font-body) !important;
 }
 
