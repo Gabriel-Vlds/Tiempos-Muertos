@@ -337,8 +337,11 @@ function dashboard() {
         obtenerCodigoSeleccionado() {
             // Usa el primer código como referencia porque las gráficas leen un solo código activo.
             if (Array.isArray(this.filtros.codigos) && this.filtros.codigos.length > 0) {
-                const codigo = this.filtros.codigos[0];
-                return { codigo: codigo, descripcion: '' };
+                const codigo = String(this.filtros.codigos[0] || '').trim();
+                const descripcion = codigo
+                    ? (this.opcionesCodigos.find(item => item.Codigo === codigo)?.Descripcion || this.filtros.descripcion || this.seleccion.descripcion || '')
+                    : '';
+                return { codigo: codigo, descripcion: descripcion };
             }
 
             if (this.filtros.codigo) {
@@ -921,7 +924,7 @@ function dashboard() {
                 type: 'bar',
                 data: {
                     labels: datos.map(d => d.EtiquetaPeriodo ?? d.NombreMes ?? d.ClavePeriodo ?? ''),
-                    datasets: [{ label: `Downtime - ${codigoActual.codigo}`, data: datos.map(d => Number(d.TotalHoras ?? 0)), backgroundColor: '#3498db' }],
+                    datasets: [{ label: `Downtime - ${codigoActual.codigo}${codigoActual.descripcion ? ' - ' + codigoActual.descripcion : ''}`, data: datos.map(d => Number(d.TotalHoras ?? 0)), backgroundColor: '#3498db' }],
                 },
                 options: { responsive: false, animation: false,
                     scales: { x: { title: { display: true, text: 'Periodo' } }, y: { beginAtZero: true, title: { display: true, text: 'Horas de downtime' } } } },
@@ -2414,7 +2417,7 @@ function dashboard() {
                 data: {
                     labels: etiquetas,
                     datasets: [{
-                        label: `Downtime - ${codigoActual.codigo}`,
+                        label: `Downtime - ${codigoActual.codigo}${codigoActual.descripcion ? ' - ' + codigoActual.descripcion : ''}`,
                         data: valores,
                         backgroundColor: '#3498db',
                     }],

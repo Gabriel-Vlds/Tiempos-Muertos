@@ -16,6 +16,8 @@ function exportarCsvSecciones(array $secciones, string $nombreArchivo): void {
     }
 
     fwrite($salida, "\xEF\xBB\xBF");
+    // Fuerza a Excel a interpretar el separador correcto del CSV.
+    fwrite($salida, "sep=;\r\n");
 
     $primeraSeccion = true;
     foreach ($secciones as $seccion) {
@@ -58,12 +60,44 @@ function exportarCsvSecciones(array $secciones, string $nombreArchivo): void {
 }
 
 function rellenarFilaCsv(array $fila, int $ancho): array {
-    $fila = array_values($fila);
+    $fila = array_map('normalizarCeldaCsv', array_values($fila));
     $faltan = $ancho - count($fila);
     if ($faltan > 0){
         $fila = array_merge($fila, array_fill(0, $faltan, ''));
     }
     return $fila;
+}
+
+function normalizarCeldaCsv($valor) {
+    if (is_int($valor) || is_float($valor)) {
+        return $valor;
+    }
+
+    if ($valor === null) {
+        return '';
+    }
+
+    $texto = trim((string)$valor);
+    if ($texto === '') {
+        return '';
+    }
+
+    // Repara mojibake comun (ej: CÃ³digo) cuando una cadena UTF-8 se interpreta como ISO-8859-1.
+    if (strpos($texto, 'Ã') !== false || strpos($texto, 'Â') !== false) {
+        if (function_exists('mb_convert_encoding')) {
+            $reparado = @mb_convert_encoding($texto, 'UTF-8', 'ISO-8859-1');
+            if (is_string($reparado) && $reparado !== '') {
+                $texto = $reparado;
+            }
+        } elseif (function_exists('iconv')) {
+            $reparado = @iconv('ISO-8859-1', 'UTF-8//IGNORE', $texto);
+            if (is_string($reparado) && $reparado !== '') {
+                $texto = $reparado;
+            }
+        }
+    }
+
+    return $texto;
 }
 
 /* == Normalización de valores y listas == */
@@ -107,8 +141,8 @@ function formatearDecimalCsv($valor): string {
         return normalizarTexto($valor);
     }
 
-    $texto = number_format((float)$valor, 4, ',', '');
-    return rtrim(rtrim($texto, '0'), ',');
+    // Mantiene tipo numerico para que Excel alinee columnas de forma consistente.
+    return (string)round((float)$valor, 4);
 }
 
 function validarFechaRequerida(string $fecha, string $nombreCampo): void {
@@ -342,7 +376,7 @@ function consultarEstadisticas(PDO $pdo, array $filtros): array {
    }
 
    return [
-    'titulo' => 'Estadisticas de TM' . ($codigo ? " - Código: $codigo" : ''),
+    'titulo' => 'Estadisticas de TM' . ($codigo ? " - Codigo: $codigo" : ''),
     'headers' => ['Planta', 'Equipo', 'CodigoTM', 'Tipo', 'Inicio', 'Fin', 'Frecuencia', 'Densidad', 'DensidadAcumulada'],
     'rows' => array_map(static function (array $row) use ($plantaLabel, $equipoLabel, $codigo): array {
         return [
