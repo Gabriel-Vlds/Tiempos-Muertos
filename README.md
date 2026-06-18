@@ -1,4 +1,4 @@
-# Tiempos Muertos - Dashboard de Análisis
+# Tiempos Muertos 
 
 ## Descripción General
 

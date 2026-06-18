@@ -3,6 +3,7 @@ includes/config.php
 .env
 .env.local
 .env.*.local
+C:\Apache24\htdocs\tiempos_muertos\includes\config.php
 
 # Sistema operativo
 .DS_Store

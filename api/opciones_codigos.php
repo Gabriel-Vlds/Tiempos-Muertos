@@ -2,9 +2,12 @@
 require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
 
+/* Endpoint de catálogo de códigos TM.
+   Entrega código y descripción para filtros y búsquedas rápidas. */
 try {
     $pdo = getDB();
 
+    // Aplica filtros de contexto para no mezclar códigos fuera de alcance.
     $condiciones = [];
     $valores = [];
 
@@ -33,6 +36,7 @@ try {
         $valores[':fechaFin'] = $fechaFin;
     }
 
+    // Permite búsqueda incremental por código o descripción.
     if ($q !== '') {
         $condiciones[] = '(Codigo LIKE :q OR Descripcion LIKE :q)';
         $valores[':q'] = "%$q%";
@@ -40,6 +44,7 @@ try {
 
     $where = count($condiciones) ? ('WHERE ' . implode(' AND ', $condiciones)) : '';
 
+    // Limita resultados para mantener latencia estable en el dropdown.
     $sql = "SELECT DISTINCT Codigo, COALESCE(Descripcion, '') AS Descripcion FROM tm_uptime $where ORDER BY Codigo, Descripcion LIMIT 500";
     $stmt = $pdo->prepare($sql);
     $stmt->execute($valores);

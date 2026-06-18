@@ -787,6 +787,12 @@ function dashboard() {
             input.value = JSON.stringify(payload);
             form.appendChild(input);
 
+            const csrfInput = document.createElement('input');
+            csrfInput.type = 'hidden';
+            csrfInput.name = 'csrf_token';
+            csrfInput.value = String(window.TM_CSRF_TOKEN || '');
+            form.appendChild(csrfInput);
+
             document.body.appendChild(form);
             form.submit();
             form.remove();
@@ -959,7 +965,7 @@ function dashboard() {
             const datasets = [
                 { label: 'Uptime', data: uptimePorMes, stack: 'tiempo', backgroundColor: 'rgba(34,197,94,0.75)' },
                 ...(codigoSel ? [{ label: `TM ${codigoSel}`, data: porCodigo.get(codigoSel) || [], stack: 'tiempo', backgroundColor: '#f97316' }] : []),
-                { label: 'Otros TM', data: meses.map((_, i) => codigos.filter(c => c !== codigoSel).reduce((s, c) => s + (porCodigo.get(c)[i] || 0), 0)), stack: 'tiempo', backgroundColor: 'rgba(239,68,68,0.65)' },
+                { label: 'Otros TM', data: meses.map((_, i) => codigos.filter(c => c !== codigoSel).reduce((s, c) => s + (porCodigo.get(c)[i] || 0), 0)), stack: 'tiempo', backgroundColor: 'rgba(107, 114, 128, 0.72)' },
             ];
             const canvas = this.crearCanvasOffscreen();
             const chart = new Chart(canvas.getContext('2d'), {
@@ -2000,7 +2006,7 @@ function dashboard() {
                 codigoTM: null,
                 data: restoPorMes,
                 stack: 'tiempo',
-                backgroundColor: 'rgba(239, 68, 68, 0.65)',
+                backgroundColor: 'rgba(107, 114, 128, 0.72)',
                 borderColor: '#ffffff',
                 borderWidth: 2,
                 borderSkipped: false,

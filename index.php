@@ -1,6 +1,8 @@
 <?php
 require_once 'includes/db.php';
 require_once 'includes/helpers.php';
+tmIniciarSesion();
+$csrfToken = tmObtenerCsrfToken();
 // Abre la conexión al inicio para construir los select y dejar listos los filtros antes de pintar la pantalla.
 $pdo = getDB();
 ?>
@@ -16,6 +18,9 @@ $pdo = getDB();
 
         <script src="assets/vendor/chartjs/chart.umd.min.js"></script>
         <script src="assets/vendor/alpine-persist/cdn.min.js"></script>
+        <script>
+            window.TM_CSRF_TOKEN = '<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>';
+        </script>
         <script src="assets/js/app.js?v=<?php echo filemtime(__DIR__ . '/assets/js/app.js'); ?>"></script>
         <script src="assets/vendor/alpine/cdn.min.js" defer></script>
     </head>

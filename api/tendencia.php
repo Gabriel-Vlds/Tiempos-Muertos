@@ -2,58 +2,20 @@
 require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
 
+/* Endpoint de tendencia temporal de horas.
+   Genera series por día, semana o mes para análisis evolutivo. */
 try {
-    [$fechaIni, $fechaFin] = obtenerRangoFechasRequerido();
-
     $pdo = getDB();
 
-    $condiciones = [];
-    $valores = [];
-    agregarFiltroFecha($condiciones, $valores, $fechaIni, $fechaFin);
-
-    $codigo = trim((string)(getParam('codigo', '')));
-    $planta = trim((string)(getParam('planta', '')));
-    $equipo = trim((string)(getParam('equipo', '')));
-    $programado = trim((string)(getParam('programado', '')));
+    // Usa filtros comunes para mantener coherencia entre gráficas.
+    $filtros = tmConstruirFiltrosTmDesdeRequest();
     $periodo = strtolower(trim((string)(getParam('periodo', 'mes'))));
-
-    if ($planta !== '') {
-        $condiciones[] = 'Planta = :planta';
-        $valores[':planta'] = $planta;
-    }
-
-    if ($equipo !== '') {
-        $condiciones[] = 'Equipo = :equipo';
-        $valores[':equipo'] = $equipo;
-    }
-
-    if ($programado !== '') {
-        $condiciones[] = 'Programado = :programado';
-        $valores[':programado'] = $programado;
-    }
-
-    if ($codigo !== '') {
-        if (strpos($codigo, ',') !== false) {
-            $items = array_filter(array_map('trim', explode(',', $codigo)));
-            $placeholders = [];
-            foreach ($items as $i => $it) {
-                $ph = ':codigo_' . $i;
-                $placeholders[] = $ph;
-                $valores[$ph] = $it;
-            }
-            if (count($placeholders) > 0) {
-                $condiciones[] = 'Codigo IN (' . implode(',', $placeholders) . ')';
-            }
-        } else {
-            $condiciones[] = 'Codigo = :codigo';
-            $valores[':codigo'] = $codigo;
-        }
-    }
 
     if (!in_array($periodo, ['mes', 'semana', 'dia'], true)) {
         $periodo = 'mes';
     }
 
+    // Selecciona granularidad temporal según la vista solicitada.
     switch ($periodo) {
         case 'dia':
             $sql = "
@@ -64,7 +26,7 @@ try {
                     DATE(MAX(Fecha)) AS FechaFin,
                     SUM(Horas) AS TotalHoras
                 FROM tm_uptime
-                WHERE " . implode(' AND ', $condiciones) . "
+                WHERE {$filtros['where']}
                 GROUP BY DATE(Fecha)
                 ORDER BY FechaInicio
             ";
@@ -79,7 +41,7 @@ try {
                     MAX(DATE(Fecha)) AS FechaFin,
                     SUM(Horas) AS TotalHoras
                 FROM tm_uptime
-                WHERE " . implode(' AND ', $condiciones) . "
+                WHERE {$filtros['where']}
                 GROUP BY YEARWEEK(Fecha, 1)
                 ORDER BY ClavePeriodo
             ";
@@ -95,7 +57,7 @@ try {
                     MAX(DATE(Fecha)) AS FechaFin,
                     SUM(Horas) AS TotalHoras
                 FROM tm_uptime
-                WHERE " . implode(' AND ', $condiciones) . "
+                WHERE {$filtros['where']}
                 GROUP BY YEAR(Fecha), MONTH(Fecha)
                 ORDER BY YEAR(Fecha), MONTH(Fecha)
             ";
@@ -103,7 +65,7 @@ try {
     }
 
     $stmt = $pdo->prepare($sql);
-    $stmt->execute($valores);
+    $stmt->execute($filtros['params']);
 
     $datosTendencia = $stmt->fetchAll(PDO::FETCH_ASSOC);
     jsonResponse($datosTendencia);

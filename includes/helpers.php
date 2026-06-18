@@ -54,6 +54,166 @@ function agregarFiltroFecha(array &$condiciones, array &$valores, string $fechaI
     $valores[':fechaFin'] = $fechaFin;
 }
 
+/* Inicia sesión segura para utilidades de estado.
+   Se usa para CSRF y evita sesión duplicada o sin flags básicas. */
+function tmIniciarSesion(): void {
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        return;
+    }
+
+    session_start([
+        'cookie_httponly' => true,
+        'cookie_samesite' => 'Lax',
+    ]);
+}
+
+/* Entrega un token CSRF estable por sesión.
+    Protege formularios POST y reduce riesgo de envío cruzado. */
+function tmObtenerCsrfToken(): string {
+    tmIniciarSesion();
+    if (empty($_SESSION['tm_csrf_token']) || !is_string($_SESSION['tm_csrf_token'])) {
+        $_SESSION['tm_csrf_token'] = bin2hex(random_bytes(32));
+    }
+    return $_SESSION['tm_csrf_token'];
+}
+
+/* Valida que la petición sea POST y que el token coincida.
+    Corta la ejecución con 403/405 para bloquear CSRF en endpoints sensibles. */
+function tmValidarPostConCsrf(string $campo = 'csrf_token'): void {
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+        jsonError('Metodo no permitido. Usa POST.', 405);
+    }
+
+    tmIniciarSesion();
+    $tokenSesion = $_SESSION['tm_csrf_token'] ?? '';
+    $tokenRequest = isset($_POST[$campo]) ? trim((string)$_POST[$campo]) : '';
+
+    if (!is_string($tokenSesion) || $tokenSesion === '' || $tokenRequest === '' || !hash_equals($tokenSesion, $tokenRequest)) {
+        jsonError('Token CSRF invalido o ausente.', 403);
+    }
+}
+
+/* Detecta entorno de desarrollo por APP_ENV o loopback.
+    Se usa para exponer utilidades de prueba sin abrir producción. */
+function tmEsEntornoDesarrollo(): bool {
+    $appEnv = strtolower(trim((string)getenv('APP_ENV')));
+    if (in_array($appEnv, ['dev', 'development', 'local'], true)) {
+        return true;
+    }
+
+    $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '';
+    return in_array($remoteAddr, ['127.0.0.1', '::1'], true);
+}
+
+/* Restringe un endpoint a entorno de desarrollo.
+    Evita ejecución accidental en servidores productivos. */
+function tmRestringirSoloDesarrollo(string $mensaje = 'Endpoint disponible solo en desarrollo.'): void {
+    if (tmEsEntornoDesarrollo()) {
+        return;
+    }
+
+    jsonError($mensaje, 403);
+}
+
+/* Normaliza texto escalar o lista a string limpio.
+    Unifica entradas para filtros y reduce diferencias de formato. */
+function tmNormalizarTexto($valor): string {
+    if (is_array($valor)) {
+        $valor = implode(',', array_map(static fn($item): string => trim((string)$item), $valor));
+    }
+    return trim((string)$valor);
+}
+
+/* Convierte entrada CSV/array a lista depurada.
+    Permite construir filtros IN sin valores vacíos o ruido. */
+function tmNormalizarLista($valor): array {
+    if (is_array($valor)) {
+        $items = $valor;
+    } else {
+        $texto = tmNormalizarTexto($valor);
+        if ($texto === '') {
+            return [];
+        }
+        $items = strpos($texto, ',') !== false ? explode(',', $texto) : [$texto];
+    }
+
+    return array_values(array_filter(array_map('tmNormalizarTexto', $items), static fn(string $item): bool => $item !== ''));
+}
+
+/* Limpia el código TM removiendo sufijo descriptivo "|...".
+    Asegura comparación correcta contra la columna Codigo. */
+function tmLimpiarCodigo($codigo): string {
+    $codigoLimpio = tmNormalizarTexto($codigo);
+    $posSeparador = strpos($codigoLimpio, '|');
+    if ($posSeparador !== false) {
+        $codigoLimpio = substr($codigoLimpio, 0, $posSeparador);
+    }
+    return tmNormalizarTexto($codigoLimpio);
+}
+
+/* Construye WHERE y parámetros PDO desde request estándar.
+    Permite omitir filtro de código para comparativas globales. */
+function tmConstruirFiltrosTmDesdeRequest(array $columnas = [], bool $incluirCodigo = true): array {
+    [$fechaIni, $fechaFin] = obtenerRangoFechasRequerido();
+
+    $campoFecha = $columnas['fecha'] ?? 'Fecha';
+    $campoPlanta = $columnas['planta'] ?? 'Planta';
+    $campoEquipo = $columnas['equipo'] ?? 'Equipo';
+    $campoProgramado = $columnas['programado'] ?? 'Programado';
+    $campoCodigo = $columnas['codigo'] ?? 'Codigo';
+
+    $condiciones = [];
+    $params = [];
+    $condiciones[] = $campoFecha . ' BETWEEN :fechaIni AND :fechaFin';
+    $params[':fechaIni'] = $fechaIni;
+    $params[':fechaFin'] = $fechaFin;
+
+    $planta = tmNormalizarTexto(getParam('planta', ''));
+    $equipo = tmNormalizarTexto(getParam('equipo', ''));
+    $programado = tmNormalizarTexto(getParam('programado', ''));
+    $codigo = tmNormalizarTexto(getParam('codigo', ''));
+
+    if ($planta !== '') {
+        $condiciones[] = $campoPlanta . ' = :planta';
+        $params[':planta'] = $planta;
+    }
+
+    if ($equipo !== '') {
+        $condiciones[] = $campoEquipo . ' = :equipo';
+        $params[':equipo'] = $equipo;
+    }
+
+    if ($programado !== '') {
+        $condiciones[] = $campoProgramado . ' = :programado';
+        $params[':programado'] = $programado;
+    }
+
+    if ($incluirCodigo && $codigo !== '') {
+        $codigos = array_values(array_filter(
+            array_map('tmLimpiarCodigo', tmNormalizarLista($codigo)),
+            static fn(string $item): bool => $item !== ''
+        ));
+
+        if (count($codigos) > 1) {
+            $placeholders = [];
+            foreach ($codigos as $indice => $codigoItem) {
+                $placeholder = ':codigo_' . $indice;
+                $placeholders[] = $placeholder;
+                $params[$placeholder] = $codigoItem;
+            }
+            $condiciones[] = $campoCodigo . ' IN (' . implode(',', $placeholders) . ')';
+        } elseif (count($codigos) === 1) {
+            $condiciones[] = $campoCodigo . ' = :codigo';
+            $params[':codigo'] = $codigos[0];
+        }
+    }
+
+    return [
+        'where' => implode(' AND ', $condiciones),
+        'params' => $params,
+    ];
+}
+
 /* == Opciones HTML para filtros ==
    Genera los select del panel sin mezclar esa lógica con los endpoints. */
 function obtenerOpcionesPlantas($pdo): string {
