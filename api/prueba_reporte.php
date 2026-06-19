@@ -1,6 +1,13 @@
 <?php
+require __DIR__ . '/../includes/helpers.php';
 require_once __DIR__ . '/../includes/tcpdf/tcpdf.php';
 
+/* Endpoint de prueba de render PDF.
+	Se mantiene para validación técnica durante desarrollo local. */
+// Endpoint temporal en desarrollo: bloquear fuera de entorno local/dev.
+tmRestringirSoloDesarrollo('Este endpoint de prueba solo esta disponible en desarrollo.');
+
+// Genera un PDF mínimo para confirmar integración de TCPDF.
 $pdf = new TCPDF();
 $pdf->SetCreator(PDF_CREATOR);
 $pdf->SetAuthor('Sistema Tiempos Muertos');

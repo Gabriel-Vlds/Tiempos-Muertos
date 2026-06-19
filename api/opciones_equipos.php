@@ -2,9 +2,12 @@
 require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
 
+/* Endpoint de opciones de equipos.
+   Devuelve lista única para poblar selects dependientes en UI. */
 try {
     $pdo = getDB();
 
+    // Construye filtros opcionales para limitar el catálogo de equipos.
     $condiciones = [];
     $valores = [];
 
@@ -29,10 +32,12 @@ try {
 
     $where = count($condiciones) ? ('WHERE ' . implode(' AND ', $condiciones)) : '';
 
+    // Usa DISTINCT para evitar duplicados por registros históricos.
     $sql = "SELECT DISTINCT Equipo FROM tm_uptime $where ORDER BY Equipo";
     $stmt = $pdo->prepare($sql);
     $stmt->execute($valores);
 
+    // Respuesta plana para consumo directo por Alpine/JS.
     $result = [];
     while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
         $result[] = $row['Equipo'] ?? '';

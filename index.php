@@ -1,6 +1,8 @@
 <?php
 require_once 'includes/db.php';
 require_once 'includes/helpers.php';
+tmIniciarSesion();
+$csrfToken = tmObtenerCsrfToken();
 // Abre la conexión al inicio para construir los select y dejar listos los filtros antes de pintar la pantalla.
 $pdo = getDB();
 ?>
@@ -16,6 +18,9 @@ $pdo = getDB();
 
         <script src="assets/vendor/chartjs/chart.umd.min.js"></script>
         <script src="assets/vendor/alpine-persist/cdn.min.js"></script>
+        <script>
+            window.TM_CSRF_TOKEN = '<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>';
+        </script>
         <script src="assets/js/app.js?v=<?php echo filemtime(__DIR__ . '/assets/js/app.js'); ?>"></script>
         <script src="assets/vendor/alpine/cdn.min.js" defer></script>
     </head>
@@ -29,9 +34,12 @@ $pdo = getDB();
                         <p class="dashboard-subtitle">Selecciona una gráfica y luego ajusta los filtros del panel derecho para regenerarla.</p>
                     </div>
                     <div class="botones-dashboard">
-                        <button class="boton-secundario" x-show="vistaActiva" @click="volverAlMenu()">Volver al menú</button>
+                        <button class="boton-secundario boton-home" x-show="vistaActiva" @click="volverAlMenu()" aria-label="Volver al menú" title="Volver al menú">
+                            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+                                <path d="M3 10.5L12 3l9 7.5v9a1 1 0 0 1-1 1h-5.5a.5.5 0 0 1-.5-.5V15a2 2 0 1 0-4 0v5.5a.5.5 0 0 1-.5.5H4a1 1 0 0 1-1-1v-9z" fill="currentColor"></path>
+                            </svg>
+                        </button>
                         <button id="boton-exportar" @click="abrirModalExportar()">Exportar CSV</button>
-                        <button id="boton-exportar-reporte" @click="abrirModalExportarReporte()">Exportar reporte</button>
                     </div>
                 </header>
 
@@ -87,13 +95,13 @@ $pdo = getDB();
 
                     <div class="modal-estadisticas__contenido">
                         <div class="modal-estadisticas__encabezado">
-                            <h3 x-text="`Estadísticas - ${modalEstadisticas.tipo === 'uptime' ? 'Uptime' : 'Downtime'}`"></h3>
+                            <h3 x-text="modalEstadisticas.tipo === 'uptime' ? 'Estadisticas-Uptime hasta reincidencia de codigo TM' : 'Estadisticas-Distribucion por clases'"></h3>
                             <button type="button" class="modal-estadisticas__cerrar" @click="cerrarModalEstadisticas()">x</button>
                         </div>
 
                         <div class="modal-estadisticas__body">
                             <div class="seccion-grafica__encabezado seccion-grafica__encabezado--modal">
-                                <h2 x-text="tituloGraficaVisible('estadisticas', modalEstadisticas.tipo === 'uptime' ? 'Uptime' : 'Downtime')"></h2>
+                                <h2 x-text="tituloGraficaVisible('estadisticas', modalEstadisticas.tipo === 'uptime' ? 'Estadisticas-Uptime hasta reincidencia de codigo TM' : 'Estadisticas-Distribucion por clases')"></h2>
                                 <button type="button" id="descargar-estadisticas-modal" class="boton-descarga-modal">Descargar gráfica</button>
                             </div>
 
@@ -177,7 +185,7 @@ $pdo = getDB();
                         </div>
                     </div>
                     <div class="seccion-grafica__encabezado seccion-grafica__encabezado--subtitulo" style="margin-top: 0.2rem;">
-                        <h2 x-text="tituloGraficaVisible('tendencia', tituloUptimeReincidencia())"></h2>
+                        <h2 x-text="tituloGraficaVisible('tendencia', 'Tiempo disponible')"></h2>
                         <button type="button" id="descargar-uptime-vs-downtime" class="boton-secundario boton-descarga">Descargar gráfica</button>
                     </div>
                     <canvas id="chart-uptime"></canvas>

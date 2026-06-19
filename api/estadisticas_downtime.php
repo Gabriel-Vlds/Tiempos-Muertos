@@ -3,69 +3,27 @@ require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
 require __DIR__ . '/../includes/stats.php';
 
+/* Endpoint de histograma de downtime.
+   Retorna bins estadísticos para modal y exportación. */
 try {
-	[$fechaIni, $fechaFin] = obtenerRangoFechasRequerido();
 	$pdo = getDB();
-	$condiciones = [];
-	$valores = [];
-	agregarFiltroFecha($condiciones, $valores, $fechaIni, $fechaFin);
+	// Aplica constructor común para no duplicar reglas de filtrado.
+	$filtros = tmConstruirFiltrosTmDesdeRequest();
 
-	$codigo = trim((string)(getParam('codigo', '')));
-
-	$planta = trim((string)(getParam('planta', '')));
-	$equipo = trim((string)(getParam('equipo', '')));
-	$programado = trim((string)(getParam('programado', '')));
-
-	if ($planta !== '') {
-		$condiciones[] = 'Planta = :planta';
-		$valores[':planta'] = $planta;
-	}
-
-	if ($equipo !== '') {
-		$condiciones[] = 'Equipo = :equipo';
-		$valores[':equipo'] = $equipo;
-	}
-
-	if ($programado !== '') {
-		$condiciones[] = 'Programado = :programado';
-		$valores[':programado'] = $programado;
-	}
-
-	if ($codigo !== '') {
-		if (strpos($codigo, ',') !== false) {
-			$rawItems = array_filter(array_map('trim', explode(',', $codigo)));
-			$placeholders = [];
-			foreach ($rawItems as $i => $it) {
-				// Limpiar descripción si viene en formato "CODIGO|DESCRIPCION"
-				$p = strpos($it, '|');
-				$cleanIt = ($p !== false) ? substr($it, 0, $p) : $it;
-				$ph = ':codigo_' . $i;
-				$placeholders[] = $ph;
-				$valores[$ph] = $cleanIt;
-			}
-			if (count($placeholders) > 0) {
-				$condiciones[] = 'Codigo IN (' . implode(',', $placeholders) . ')';
-			}
-		} else {
-			$p = strpos($codigo, '|');
-			$cleanCodigo = ($p !== false) ? substr($codigo, 0, $p) : $codigo;
-			$condiciones[] = 'Codigo = :codigo';
-			$valores[':codigo'] = $cleanCodigo;
-		}
-	}
-
+	// Extrae serie base ordenada para cálculo determinístico del histograma.
 	$sql = "
 		SELECT Horas AS Downtime
 		FROM tm_uptime
-		WHERE " . implode(' AND ', $condiciones) . "
+		WHERE {$filtros['where']}
 		ORDER BY ID
 	";
 
 	$stmt = $pdo->prepare($sql);
-	$stmt->execute($valores);
+	$stmt->execute($filtros['params']);
 
 	$valores = array_map(fn($row) => (float)$row['Downtime'], $stmt->fetchAll(PDO::FETCH_ASSOC));
 
+	// Delega cálculo de bins/densidades en módulo estadístico compartido.
 	$histograma = calcularHistograma($valores);
 	jsonResponse($histograma);
 } catch (PDOException $e) {

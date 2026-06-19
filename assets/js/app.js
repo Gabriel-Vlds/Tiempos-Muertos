@@ -337,8 +337,11 @@ function dashboard() {
         obtenerCodigoSeleccionado() {
             // Usa el primer código como referencia porque las gráficas leen un solo código activo.
             if (Array.isArray(this.filtros.codigos) && this.filtros.codigos.length > 0) {
-                const codigo = this.filtros.codigos[0];
-                return { codigo: codigo, descripcion: '' };
+                const codigo = String(this.filtros.codigos[0] || '').trim();
+                const descripcion = codigo
+                    ? (this.opcionesCodigos.find(item => item.Codigo === codigo)?.Descripcion || this.filtros.descripcion || this.seleccion.descripcion || '')
+                    : '';
+                return { codigo: codigo, descripcion: descripcion };
             }
 
             if (this.filtros.codigo) {
@@ -784,6 +787,12 @@ function dashboard() {
             input.value = JSON.stringify(payload);
             form.appendChild(input);
 
+            const csrfInput = document.createElement('input');
+            csrfInput.type = 'hidden';
+            csrfInput.name = 'csrf_token';
+            csrfInput.value = String(window.TM_CSRF_TOKEN || '');
+            form.appendChild(csrfInput);
+
             document.body.appendChild(form);
             form.submit();
             form.remove();
@@ -921,7 +930,7 @@ function dashboard() {
                 type: 'bar',
                 data: {
                     labels: datos.map(d => d.EtiquetaPeriodo ?? d.NombreMes ?? d.ClavePeriodo ?? ''),
-                    datasets: [{ label: `Downtime - ${codigoActual.codigo}`, data: datos.map(d => Number(d.TotalHoras ?? 0)), backgroundColor: '#3498db' }],
+                    datasets: [{ label: `Downtime - ${codigoActual.codigo}${codigoActual.descripcion ? ' - ' + codigoActual.descripcion : ''}`, data: datos.map(d => Number(d.TotalHoras ?? 0)), backgroundColor: '#3498db' }],
                 },
                 options: { responsive: false, animation: false,
                     scales: { x: { title: { display: true, text: 'Periodo' } }, y: { beginAtZero: true, title: { display: true, text: 'Horas de downtime' } } } },
@@ -956,7 +965,7 @@ function dashboard() {
             const datasets = [
                 { label: 'Uptime', data: uptimePorMes, stack: 'tiempo', backgroundColor: 'rgba(34,197,94,0.75)' },
                 ...(codigoSel ? [{ label: `TM ${codigoSel}`, data: porCodigo.get(codigoSel) || [], stack: 'tiempo', backgroundColor: '#f97316' }] : []),
-                { label: 'Otros TM', data: meses.map((_, i) => codigos.filter(c => c !== codigoSel).reduce((s, c) => s + (porCodigo.get(c)[i] || 0), 0)), stack: 'tiempo', backgroundColor: 'rgba(239,68,68,0.65)' },
+                { label: 'Otros TM', data: meses.map((_, i) => codigos.filter(c => c !== codigoSel).reduce((s, c) => s + (porCodigo.get(c)[i] || 0), 0)), stack: 'tiempo', backgroundColor: 'rgba(107, 114, 128, 0.72)' },
             ];
             const canvas = this.crearCanvasOffscreen();
             const chart = new Chart(canvas.getContext('2d'), {
@@ -1997,7 +2006,7 @@ function dashboard() {
                 codigoTM: null,
                 data: restoPorMes,
                 stack: 'tiempo',
-                backgroundColor: 'rgba(239, 68, 68, 0.65)',
+                backgroundColor: 'rgba(107, 114, 128, 0.72)',
                 borderColor: '#ffffff',
                 borderWidth: 2,
                 borderSkipped: false,
@@ -2414,7 +2423,7 @@ function dashboard() {
                 data: {
                     labels: etiquetas,
                     datasets: [{
-                        label: `Downtime - ${codigoActual.codigo}`,
+                        label: `Downtime - ${codigoActual.codigo}${codigoActual.descripcion ? ' - ' + codigoActual.descripcion : ''}`,
                         data: valores,
                         backgroundColor: '#3498db',
                     }],

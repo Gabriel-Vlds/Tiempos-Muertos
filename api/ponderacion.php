@@ -3,8 +3,10 @@ require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
 require __DIR__ . '/../includes/stats.php';
 
+/* Endpoint de ponderación por planta/equipo.
+   Calcula score ponderado para priorizar equipos con mayor impacto. */
 try {
-    // Validar parámetros
+    // Requiere pesos y rango de fechas para mantener comparabilidad.
     $params = requireParams(['pesoHoras', 'pesoEventos']);
     [$fechaIni, $fechaFin] = obtenerRangoFechasRequerido();
 
@@ -21,6 +23,7 @@ try {
 
     $pdo = getDB();
 
+    // Arma condiciones dinámicas según filtros opcionales de contexto.
     $condiciones = [];
     $valores = [];
     agregarFiltroFecha($condiciones, $valores, $fechaIni, $fechaFin);
@@ -48,6 +51,7 @@ try {
         $condiciones[] = '1 = 1';
     }
 
+    // Agrupa por planta/equipo para alimentar ranking consolidado.
     $sql = "
         SELECT Planta, Equipo,
                SUM(Horas) AS TotalHoras,
@@ -62,6 +66,7 @@ try {
 
     $rows = $stmt->fetchAll();
 
+    // Devuelve top 20 para mantener respuesta rápida en frontend.
     $resultado = aplicarPonderacion($rows, $pesoHoras, $pesoEventos);
     $top20 = array_slice($resultado, 0, 20);
     jsonResponse($top20);
