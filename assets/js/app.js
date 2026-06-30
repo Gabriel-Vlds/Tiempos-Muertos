@@ -645,6 +645,16 @@ function dashboard() {
             return codigoActual.codigo ? [codigoActual.codigo] : [];
         },
 
+        /* == Sincronización entre dashboard y modales ==
+           Mantiene consistencia entre el estado actual (filtros + códigos drilldown)
+           y los modales de exportación CSV y PDF.
+           
+           Problema resuelto: si el usuario hace drill-down en Riesgo (selecciona un código),
+           abre exportación, pero no sincronizamos → exporta datos antiguos de otra sesión.
+           
+           Solución: cada cambio de filtro/código llama a sincronizarModal*() que copia
+           valores actuales al modal, asegurando que la exportación siempre es coherente.
+        */
         sincronizarModalExportacionDrilldown() {
             const codigos = this.obtenerCodigosDrilldownActivos();
             const codigoPrincipal = codigos[0] || '';
@@ -674,6 +684,16 @@ function dashboard() {
             return tipoModal === 'reporte' ? this.modalExportarReporte : this.modalExportar;
         },
 
+        /* == Validación de filtros por vista ==
+           Cada vista requiere un conjunto mínimo de filtros para renderizar datos significativos.
+           Esta función gating previene que se lance consultas incompletas al servidor:
+           
+           - ponderacion: solo fechas (análisis top-level)
+           - riesgo: fechas + planta + equipo (necesario para scoping)
+           - tendencia/estadisticas: fechas + planta + equipo + código (análisis de un TM específico)
+           
+           Si filtrosValidosParaVista() retorna false, se muestran datos vacíos y mensaje de ayuda.
+        */
         obtenerMensajeFiltrosRequeridos(vista = this.vistaActiva) {
             if (vista === 'ponderacion') {
                 return 'Selecciona una planta y un equipo para ver la gráfica.';
@@ -906,6 +926,16 @@ function dashboard() {
                 .filter((fila) => fila.formato || fila.duracionTmHoras > 0 || fila.porcentajeFormatoTm > 0);
         },
 
+        /* == Payload de exportación multi-sección ==
+           Estructura JSON que agrupa filtros + datos para cada sección (ponderación, riesgo, tendencia, estadísticas).
+           El backend (exportar_excel.php, exportar_reporte.php) recibe este payload y genera el archivo final.
+           
+           Protocolo:
+           - contrato: versión del formato (para evolución futura)
+           - orden: secuencia de secciones en el archivo (determinista)
+           - comunes: pesos y fechas compartidas por todas las secciones
+           - secciones[]: cada sección tiene clave, filtros y (opcionalmente) data/opciones
+        */
         construirPayloadExportacionBase(tipoModal = 'csv') {
             const modal = this.obtenerModalExportacion(tipoModal);
             if (!modal?.secciones) return null;
@@ -979,6 +1009,17 @@ function dashboard() {
             };
         },
 
+        /* == Envío de payload a servidor (técnica POST dinámico) ==
+           Crea un formulario HTML temporal, serializa el payload JSON como campo oculto,
+           y lo POSTea al endpoint. El servidor responde con archivo descargable (CSV o PDF).
+           
+           Ventajas sobre fetch:
+           - El navegador maneja la descarga de archivo automáticamente
+           - Sin CORS complications para descargas
+           - Compatible con Content-Disposition: attachment
+           
+           Seguridad: incluye token CSRF del servidor para proteger contra ataques cross-site.
+        */
         enviarPayloadExportacion({ endpoint, payload }) {
             if (!endpoint || !payload) return;
 
@@ -3438,6 +3479,16 @@ function dashboard() {
             });
         },
 
+        /* == Reactividad ante cambios de filtro ==
+           Cuando el usuario modifica un filtro, se ejecuta una cadena de callbacks:
+           1. onCambio[NombreFiltro]() → resetea dependencias downstream
+           2. cargarOpciones*() → recarga selects dependientes (asincrono)
+           3. aplicarFiltros() → reinicia gráficas con nuevos datos
+           
+           Ejemplo: cambio de planta → limpia equipos/códigos → carga equipos nuevos → recarga vista actual.
+           Invariante: los datos en pantalla siempre coinciden con los filtros actuales.
+        */
+
         // Reaplica los filtros sin salir de la vista actual.
         async aplicarFiltros() {
             if (!this.vistaActiva) return;
@@ -4496,12 +4547,19 @@ function dashboard() {
 
                 /* == Carga de datos y gráficas ==
                      Ejecuta consultas y dibuja las vistas que ve el usuario. */
+        // Paso 1: Ranking de equipos con ponderación combinada.
+        // La API retorna los top 20 equipos ordenados por una métrica que combina:
+        // - Duración total de downtime (Horas) con peso pesoHoras
+        // - Cantidad de eventos de downtime con peso pesoEventos
+        // Los pesos siempre suman 1 y se normalizan en el frontend.
+        // Acepta filtros opcionales de planta y programado para análisis contextualizado.
         async cargarPonderacion() {
             if (!this.filtros.fechaIni || !this.filtros.fechaFin) {
                 this.mensajeVista = 'Selecciona fecha inicio y fecha fin para cargar Ponderación.';
                 return;
             }
 
+            // Construye parámetros query: fechas (requeridas), pesos (siempre presentes) y filtros opcionales.
             const params = new URLSearchParams({
                 fechaIni: this.filtros.fechaIni,
                 fechaFin: this.filtros.fechaFin,
@@ -4515,6 +4573,7 @@ function dashboard() {
                 const res = await fetch(`api/ponderacion.php?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const data = await res.json();
+                // Espera a que Alpine renderice el contenedor antes de crear la gráfica amCharts.
                 await this.dibujarPonderacion(data);
             } catch (err) {
                 console.error('Error cargando ponderación:', err);
@@ -4606,6 +4665,13 @@ function dashboard() {
             return this.hslAHex(hue, 74, 46);
         },
 
+        /* == Carga de opciones dependientes (select dinámicos) ==
+           Estos endpoints devuelven catálogos filtrados para poblar selects del UI.
+           Son consultas de bajo costo: solo COUNT DISTINCT, sin agregaciones complejas.
+           Se cachean en memoria (no hay invalidación explícita) y se recargan cuando cambia planta/período.
+           Protocolo: si el servidor devuelve un array vacío y el usuario espera opciones,
+           mostrar mensaje 'No hay opciones disponibles para este filtro'.
+        */
         async cargarOpcionesEquipos() {
             try {
                 const params = new URLSearchParams();
@@ -4896,6 +4962,17 @@ function dashboard() {
             }
         },
 
+        /* == Renderizado de gráficas con amCharts 5 ==
+           Cada función dibujar* es responsable de:
+           1. Destruir root anterior si existe (evita memory leaks y conflictos de ciclo de vida)
+           2. Esperar a que Alpine renderice el contenedor DOM
+           3. Crear nuevo root amCharts sobre el contenedor limpio
+           4. Configurar ejes, series, leyendas, tooltips y cursores
+           5. Guardar referencias en this.charts.* para acceso posterior (exportación, destrucción)
+           
+           Guardrail crítico: nunca crear dos roots sobre el mismo nodo DOM sin disposed anterior.
+        */
+
         async dibujarPonderacion(datos) {
             if (this.charts.ponderacion) this.charts.ponderacion.destroy();
 
@@ -5036,6 +5113,12 @@ function dashboard() {
             await this.irPaso(paso);
         },
 
+        // Paso 2: Dispersión de códigos de falla en plano cartesiano (Riesgo).
+        // La API retorna todos los códigos TM únicos de un equipo específico, con:
+        // - X: Duración total acumulada en horas (eje horizontal)
+        // - Y: Cantidad de eventos/incidencias (eje vertical)
+        // Cuadrante superior-derecho = máxima prioridad de atención.
+        // Opcional: filtrar por código(s) específico para drilldown desde otras vistas.
         async cargarRiesgo(sincronizarDrilldown = true) {
             if (!this.filtros.planta || !this.filtros.equipo) {
                 const sinEquiposDisponibles = !this.filtros.equipo
@@ -5053,6 +5136,8 @@ function dashboard() {
                 return;
             }
 
+            // Construcción dinámica de parámetros: siempre fechas, luego contexto planta/equipo,
+            // y opcionalmente código(s) si el usuario ha hecho drill-down desde otra vista.
             const params = new URLSearchParams({
                 fechaIni: this.filtros.fechaIni,
                 fechaFin: this.filtros.fechaFin,
@@ -5101,6 +5186,8 @@ function dashboard() {
                     this.seleccion.descripcion = descripcionPrincipal || null;
                 }
 
+                // Sincroniza códigos desde drilldown: si cargarRiesgo con sincronizarDrilldown=true,
+                // extrae todos los códigos únicos y los carga en el estado para vincular con otras vistas.
                 await this.dibujarRiesgo(lista);
             } catch (err) {
                 console.error('Error cargando riesgo:', err);
@@ -5108,6 +5195,9 @@ function dashboard() {
             }
         },
 
+        // Renderiza matriz de riesgo: puntos cartesianos (X=horas, Y=eventos) con fondo de calor gradual.
+        // Cuadrantes: ej superior-derecho (alto X + alto Y) = máximo riesgo = color rojo.
+        // Los números en los puntos (1,2,3...) permiten clicar para drilldown a tendencia.
         async dibujarRiesgo(datos) {
             if (this.charts.riesgo) this.charts.riesgo.destroy();
 
@@ -5248,6 +5338,12 @@ function dashboard() {
             }
         },
 
+        // Paso 3: Evolución temporal de un código específico (Tendencia).
+        // La API retorna series diarias de horas acumuladas por código y formato de falla.
+        // El frontend recibe datos desagregados (día) y los reagrupa en cliente según el zoom:
+        // - Renderizado optimizado: carga día completo, agregación visual en semana/mes
+        // - Token single-flight: evita renderizar si el usuario cambia de vista mientras carga.
+        // Comparar con uptime_vs_downtime.php para análisis de disponibilidad.
         async cargarTendencia() {
             const token = ++this.tendenciaRenderToken;
             const codigoActual = this.obtenerCodigoSeleccionado();
@@ -5256,10 +5352,11 @@ function dashboard() {
                 return;
             }
 
+            // Parámetros: contexto (planta/equipo/código/fechas) + período fijo 'dia' para máxima granularidad.
             const params = new URLSearchParams({
                 fechaIni: this.filtros.fechaIni,
                 fechaFin: this.filtros.fechaFin,
-                // Siempre cargamos granularidad diaria y dejamos que el zoom agrupe a semana/mes.
+                // Siempre cargamos granularidad diaria para permitir zoom y re-agrupación en cliente.
                 periodo: 'dia',
             });
             if (Array.isArray(this.filtros.codigos) && this.filtros.codigos.length > 0) {
@@ -5281,10 +5378,13 @@ function dashboard() {
                     return;
                 }
 
+                // Single-flight guard: si el usuario cambió de vista/código mientras se cargaban datos,
+                // descarta el resultado. Evita renderizar datos obsoletos y conflictos de roots amCharts.
                 if (token !== this.tendenciaRenderToken) {
                     return;
                 }
 
+                // Dibuja con período inicial 'mes'; el usuario puede cambiar a 'semana'/'día' con el UI.
                 await this.dibujarTendenciaAgrupadaPeriodo(data, 'mes', token);
             } catch (err) {
                 console.error('Error cargando tendencia:', err);
@@ -5545,6 +5645,12 @@ function dashboard() {
             }
         },
     
+        // Paso 4: Histogramas de distribución de duraciones (Estadísticas).
+        // Dos endpoints paralelos retornan bins de intervalos de tiempo:
+        // - estadisticas_downtime: duración de paros del sistema por rango (0-2.5h, 2.5-5h, etc.)
+        // - estadisticas_uptime: duración de operación entre fallos
+        // Cada bin contiene: frecuencia, densidad, densidad acumulada para cálculos probabilísticos.
+        // Parallelization: ambos endpoints se consultan simultáneamente para reducir latencia.
         async cargarEstadisticas() {
             const codigoActual = this.obtenerCodigoSeleccionado();
             if (!codigoActual.codigo) {
@@ -5552,6 +5658,7 @@ function dashboard() {
                 return;
             }
 
+            // Parámetros idénticos para ambos endpoints: contexto completo (planta/equipo/código/fechas).
             const paramsDt = new URLSearchParams({
                 fechaIni: this.filtros.fechaIni,
                 fechaFin: this.filtros.fechaFin,
@@ -5567,6 +5674,7 @@ function dashboard() {
             if (this.filtros.programado) paramsDt.set('programado', this.filtros.programado);
             
             try {
+                // Promise.all: ejecuta ambas consultas en paralelo. Si falla una, rechaza todo.
                 const [resDt, resUt] = await Promise.all([
                     fetch(`api/estadisticas_downtime.php?${paramsDt}`),
                     fetch(`api/estadisticas_uptime.php?${paramsDt}`)
@@ -5581,6 +5689,8 @@ function dashboard() {
                     throw new Error(dataDt.error || dataUt.error);
                 }
                 
+                // Consolida ambas respuestas en un objeto único para acceso sincronizado
+                // en funciones de renderizado (dibujarEstadisticasEnModal, construirFilasTablaEstadisticasPdf).
                 this.datosEstadisticas = {downtime: dataDt, uptime: dataUt};
             } catch (err) {
                 console.error('Error cargando estadísticas:', err);
