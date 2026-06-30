@@ -29,7 +29,7 @@ try {
     agregarFiltroFecha($condiciones, $valores, $fechaIni, $fechaFin);
 
     $planta = trim((string)(getParam('planta', '')));
-    $equipo = trim((string)(getParam('equipo', '')));
+    $mini = trim((string)(getParam('mini', '')));
     $programado = trim((string)(getParam('programado', '')));
 
     if ($planta !== '') {
@@ -37,9 +37,9 @@ try {
         $valores[':planta'] = $planta;
     }
 
-    if ($equipo !== '') {
-        $condiciones[] = 'Equipo = :equipo';
-        $valores[':equipo'] = $equipo;
+    if ($mini !== '') {
+        $condiciones[] = 'Mini = :mini';
+        $valores[':mini'] = $mini;
     }
 
     if ($programado !== '') {
@@ -53,12 +53,12 @@ try {
 
     // Agrupa por planta/equipo para alimentar ranking consolidado.
     $sql = "
-        SELECT Planta, Equipo,
+         SELECT Planta, Mini, Equipo,
                SUM(Horas) AS TotalHoras,
                COUNT(*) AS TotalEventos
         FROM tm_uptime
         WHERE " . implode(' AND ', $condiciones) . "
-        GROUP BY Planta, Equipo
+         GROUP BY Planta, Mini, Equipo
     ";
 
     $stmt = $pdo->prepare($sql);

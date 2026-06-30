@@ -10,7 +10,7 @@ La aplicación funciona como un panel de análisis con navegación progresiva: c
 
 1. **Ponderación de Equipos** (Paso 1)
    - Genera un ranking de los 20 equipos con mayor criticidad.
-   - El sistema combina matemáticamente la duración de las fallas (Horas) y la frecuencia (Eventos).
+   - El sistema combina la duración de las fallas (Horas) y la frecuencia (Eventos).
    - El usuario puede ajustar la relevancia de cada factor mediante un sistema de pesos decimales que siempre suman 1 (100%).
 
 2. **Riesgo por Código de Falla** (Paso 2)
@@ -52,37 +52,42 @@ El flujo de una petición sigue este camino:
 ## Stack Técnico
 
 - **Lenguaje de Servidor:** PHP 8.x.
-- **Base de Datos:** MySQL / MariaDB.
+- **Base de Datos:** MySQL .
 - **Reactividad:** Alpine.js (Framework ligero para manejo de estado).
-- **Visualización:** Chart.js (Motor de renderizado de gráficos en Canvas).
+- **Visualización:** Chart.js (histogramas) y amCharts 5 (gráficas de tendencia y uptime/downtime).
 - **Persistencia de Sesión:** `Alpine.$persist` guarda los filtros en el almacenamiento local del navegador (LocalStorage), permitiendo que el usuario retome su análisis tras cerrar la pestaña.
 
 ## Estructura del Proyecto
 
 ```
 tiempos_muertos/
-├── index.php               Página principal de la aplicación
-├── README.md              Documentación del proyecto
-├── QUICKSTART.md          Guía de inicio rápido
+├── index.php                   Página principal de la aplicación
+├── README.md                   Documentación del proyecto
+├── AGENTS.md                   Guía para agentes de IA en este repo
 ├── api/
-│   ├── ponderacion.php    Ranking de equipos por riesgo
-│   ├── riesgo.php         Códigos de falla por equipo
-│   ├── tendencia.php      Datos mensuales por código
-│   ├── uptime_vs_downtime.php  Comparación uptime vs downtime
+│   ├── ponderacion.php         Ranking de equipos por riesgo
+│   ├── riesgo.php              Códigos de falla por equipo
+│   ├── tendencia.php           Series temporales por código y período
+│   ├── uptime_vs_downtime.php  Comparación uptime vs downtime por mes
 │   ├── estadisticas_downtime.php  Histograma de downtime
-│   └── estadisticas_uptime.php    Histograma de uptime
+│   ├── estadisticas_uptime.php    Histograma de uptime
+│   ├── exportar_excel.php      Exportación CSV multi-sección
+│   ├── exportar_reporte.php    Generación de reporte PDF (TCPDF)
+│   ├── opciones_codigos.php    Catálogo de códigos TM para filtros
+│   ├── opciones_equipos.php    Catálogo de equipos para filtros
+│   └── opciones_minis.php      Catálogo de sub-plantas para filtros
 ├── assets/
 │   ├── css/
-│   │   └── styles.css    Estilos del dashboard
+│   │   └── styles.css          Estilos del dashboard
 │   └── js/
-│       └── app.js        Estado y lógica de Alpine.js
+│       └── app.js              Estado y lógica de Alpine.js
 ├── includes/
-│   ├── config.php        Credenciales de BD (no versionado)
-│   ├── config.example.php  Plantilla de configuración
-│   ├── db.php            Fábrica de conexión PDO
-│   ├── helpers.php       Validación y respuestas JSON
-│   └── stats.php         Cálculos estadísticos
-└── prompt.md             Contexto para Copilot
+│   ├── config.php              Credenciales de BD (no versionado)
+│   ├── configExample.php       Plantilla de configuración
+│   ├── db.php                  Fábrica de conexión PDO
+│   ├── helpers.php             Validación, filtros y respuestas JSON
+│   └── stats.php               Cálculos estadísticos
+└── assets/vendor/              Librerías JS locales (Alpine, amCharts, Chart.js)
 ```
 
 ## Endpoints API
@@ -133,20 +138,23 @@ Obtiene códigos de falla para un equipo específico.
 ```
 
 ### GET /api/tendencia.php
-Tendencia mensual de un código de falla específico.
+Series temporales de horas por código, agrupadas por día, semana o mes.
 
 **Parámetros:**
 - `planta`, `mini`, `equipo`: Ubicación del equipo
 - `codigo`: Código de falla
-- `descripcion`: Descripción de la falla
 - `fechaIni`, `fechaFin`: Rango de fechas
+- `periodo`: Granularidad de agrupación: `mes` (por defecto), `semana` o `dia`
 
 **Respuesta:**
 ```json
 [
   {
-    "Mes": 1,
-    "NombreMes": "Jan",
+    "ClavePeriodo": "2025-01",
+    "EtiquetaPeriodo": "2025-01",
+    "FechaInicio": "2025-01-01",
+    "FechaFin": "2025-01-31",
+    "Formato": "Tiempo muerto",
     "TotalHoras": 12.13
   }
 ]
@@ -195,15 +203,50 @@ Histograma de distribución de downtime.
 Histograma de distribución de uptime. Misma estructura que estadisticas_downtime.php.
 
 ### GET /api/exportar_excel.php
-Exporta a un archivo CSV compatible con Excel una de las vistas del dashboard.
+Exporta a un archivo CSV multi-sección compatible con Excel.
 
 **Parámetros:**
 - `vista`: `ponderacion`, `riesgo`, `tendencia`, `uptime_vs_downtime`, `estadisticas_downtime` o `estadisticas_uptime`
-- Los filtros son los mismos que usa el endpoint JSON correspondiente a esa vista
+- `codigo`: Uno o más códigos separados por coma para secciones de `riesgo` y `estadisticas`
+- Los demás filtros son los mismos que usa el endpoint JSON correspondiente a esa vista
 
 **Notas:**
-- El endpoint consulta MySQL directamente, sin datos mock.
-- El archivo se descarga como `.csv` con separador `;` para que Excel lo abra correctamente.
+- El archivo se descarga como `.csv` con separador `;` y BOM UTF-8 para que Excel lo abra correctamente.
+- Los números decimales usan coma decimal para locales ES.
+- Genera una sección separada por cada código cuando se pasan múltiples valores.
+
+### GET /api/exportar_reporte.php
+Genera un reporte PDF institucional usando TCPDF.
+
+**Parámetros:**
+- `graficas`: Array de imágenes en base64 (máximo 8)
+- `titulos`: Títulos correspondientes a cada gráfica
+- Los filtros de contexto (planta, mini, equipo, fechas) se incluyen en el encabezado del PDF
+
+**Notas:**
+- Requiere `assets/imagenes/logo_empresa.png` para el encabezado institucional.
+- El payload máximo aceptado es 8 MB.
+
+### GET /api/opciones_codigos.php
+Catálogo de códigos TM para poblar selects de filtro.
+
+**Parámetros opcionales:** `planta`, `mini`, `equipo`, `fechaIni`, `fechaFin`, `programado`, `q` (búsqueda por texto)
+
+**Respuesta:** `[{ "Codigo": "D202", "Descripcion": "Sensor desalineado" }]`
+
+### GET /api/opciones_equipos.php
+Catálogo de equipos para poblar selects dependientes.
+
+**Parámetros opcionales:** `planta`, `mini`, `fechaIni`, `fechaFin`, `programado`
+
+**Respuesta:** `["Prensa/Linea 1", "Prensa/Linea 2"]`
+
+### GET /api/opciones_minis.php
+Catálogo de sub-plantas (minis) para poblar selects dependientes.
+
+**Parámetros opcionales:** `planta`, `fechaIni`, `fechaFin`, `programado`
+
+**Respuesta:** `["San Jose 1 Mini 1", "San Jose 1 Mini 2"]`
 
 ## Validación y Seguridad
 
@@ -213,43 +256,19 @@ Exporta a un archivo CSV compatible con Excel una de las vistas del dashboard.
 - Respuestas JSON se escapan correctamente
 - Errores se reportan sin exponer detalles internos del servidor
 
-## Cambios Recientes
-
-### Fix: Tendencia y Uptime vs Downtime
-
-Los endpoints `tendencia.php` y `uptime_vs_downtime.php` estaban filtrando por año actual usando `YEAR(CURDATE())`, lo que causaba que no devolvieran datos cuando la base de datos contenía información de años anteriores.
-
-**Solución aplicada:**
-- Ambos endpoints ahora requieren parámetros `fechaIni` y `fechaFin`
-- Se usan en un filtro `BETWEEN` en lugar de comparar solo año
-- El frontend fue actualizado para pasar estos parámetros
-- Las gráficas ahora muestran datos correctamente
-
 ## Notas de Desarrollo
 
-- La aplicación corre sin necesidad de build step o compilación
-- Alpine.js y Chart.js se cargan desde CDN
-- Los archivos estáticos se sirven directamente
-- La base de datos debe estar configurada en `includes/config.php`
-- Todos los endpoints manejan errores y devuelven mensajes JSON consistentes
+- La aplicación corre sin necesidad de build step o compilación.
+- Alpine.js, Chart.js y amCharts 5 se sirven desde `assets/vendor/` (sin CDN externo).
+- La base de datos debe estar configurada en `includes/config.php` (ver `includes/configExample.php`).
+- Todos los endpoints validan parámetros y devuelven mensajes de error en JSON consistentes.
+- Los filtros de contexto (planta, mini, equipo, fechas, programado) se construyen de forma centralizada en `tmConstruirFiltrosTmDesdeRequest()` dentro de `helpers.php`.
 
-## Actualizaciones recientes 
+## Notas para Desarrolladores
 
-Se hicieron varias mejoras en la interfaz de exportación y en la generación de CSV para facilitar el análisis y la compatibilidad con Excel:
-
-- Exportación por secciones: la ventana de exportación ahora permite seleccionar múltiples códigos para las secciones de `estadisticas` y `riesgo`. El backend genera una sección separada en el CSV por cada código seleccionado.
-- UI de selección: los códigos seleccionados se muestran como "chips" en la columna derecha del modal de exportación para `riesgo` y `estadisticas`.
-- Pesos comunes: los controles de ponderación (`pesoHoras` / `pesoEventos`) se han movido a los filtros comunes del modal y se normalizan automáticamente para que sumen 1.
-- CSV compatible con Excel: los CSV se generan con separador `;` y se rellenan las filas para mantener una cantidad constante de columnas por sección (evita que Excel "corrija" columnas).
- - CSV compatible con Excel: los CSV se generan con separador `;` y se rellenan las filas para mantener una cantidad constante de columnas por sección (evita que Excel "corrija" columnas).
-   - Se escribe un BOM UTF-8 al inicio para mejorar la detección de caracteres (`fwrite($salida, "\xEF\xBB\xBF")`) en [api/exportar_excel.php](api/exportar_excel.php#L17).
-   - Los números decimales se formatean con coma decimal para que Excel en locales ES los interprete como números. La función encargada es `formatearDecimalCsv()` en [api/exportar_excel.php](api/exportar_excel.php#L103).
-   - Campos numéricos clave ya pasan por esta función en los mapeos de secciones: `Ponderacion` (filas formateadas en [api/exportar_excel.php](api/exportar_excel.php#L209-L216)) y `Riesgo` (filas formateadas en [api/exportar_excel.php](api/exportar_excel.php#L253-L260)).
-   - Si prefieres cambiar el comportamiento (usar punto decimal o exportar sin formateo), edita `formatearDecimalCsv()` en la línea indicada.
-
-## Notas para desarrolladores
-
-- Estado y limpieza: al volver al menú principal se debe limpiar también el estado local del modal (`modalExportar.secciones.*`) para evitar que las "chips" queden persistentes entre aperturas. Revisar la función `limpi arFiltros()` en `assets/js/app.js`.
-- Chart.js: los histogramas de uptime y downtime se guardan en `this.charts.histUt` y `this.charts.histDt` respectivamente; usar exactamente esos nombres cuando se invoque `toBase64Image()` (caps-sensitive).
-- Endpoint de exportación: `api/exportar_excel.php` acepta las mismas filtros que los endpoints JSON correspondientes. Cuando se pase una lista de códigos debe aceptarse como cadena separada por comas (por ejemplo `codigo=D202,D203`).
-- Requisitos: PHP 8.x es requerido para ejecutar correctamente los endpoints y la generación de CSV.
+- **Estado y limpieza:** al volver al menú principal se debe limpiar también el estado local del modal (`modalExportar.secciones.*`) para evitar que los chips de selección queden persistentes entre aperturas. Ver función `limpiarFiltros()` en [assets/js/app.js](assets/js/app.js).
+- **Chart.js:** los histogramas de uptime y downtime se guardan en `this.charts.histUt` y `this.charts.histDt` respectivamente; usar exactamente esos nombres al invocar `toBase64Image()` (sensible a mayúsculas).
+- **amCharts 5:** el ciclo de vida del root es crítico. Nunca crear un nuevo root sobre el mismo nodo DOM sin haber dispuesto el anterior. Ver guardarles en [AGENTS.md](AGENTS.md).
+- **Exportación Excel:** `api/exportar_excel.php` acepta los mismos filtros que los endpoints JSON. Para pasar varios códigos, usar cadena separada por comas (`codigo=D202,D203`). El decimal se formatea con coma para locales ES mediante `formatearDecimalCsv()` en [api/exportar_excel.php](api/exportar_excel.php).
+- **Exportación PDF:** `api/exportar_reporte.php` recibe imágenes de gráficas en base64 desde el frontend y las incrusta en un PDF institucional generado con TCPDF.
+- **Requisitos:** PHP 8.x y MySQL con modo estricto (`only_full_group_by`) habilitado.

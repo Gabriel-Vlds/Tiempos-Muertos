@@ -16,8 +16,12 @@ $pdo = getDB();
         <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231f2937'/%3E%3Ctext x='50%25' y='56%25' text-anchor='middle' font-size='34' fill='white' font-family='Arial, sans-serif'%3ETM%3C/text%3E%3C/svg%3E">
         <link rel="stylesheet" href="assets/css/styles.css?v=<?php echo filemtime(__DIR__ . '/assets/css/styles.css'); ?>">
 
-        <script src="assets/vendor/chartjs/chart.umd.min.js"></script>
         <script src="assets/vendor/alpine-persist/cdn.min.js"></script>
+        <script src="assets/vendor/amcharts5/index.js"></script>
+        <script src="assets/vendor/amcharts5/themes/Animated.js"></script>
+        <script src="assets/vendor/amcharts5/xy.js"></script>
+        <script src="assets/vendor/amcharts5/percent.js"></script>
+        <script src="assets/vendor/amcharts5/plugins/exporting.js"></script>
         <script>
             window.TM_CSRF_TOKEN = '<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>';
         </script>
@@ -39,7 +43,12 @@ $pdo = getDB();
                                 <path d="M3 10.5L12 3l9 7.5v9a1 1 0 0 1-1 1h-5.5a.5.5 0 0 1-.5-.5V15a2 2 0 1 0-4 0v5.5a.5.5 0 0 1-.5.5H4a1 1 0 0 1-1-1v-9z" fill="currentColor"></path>
                             </svg>
                         </button>
-                        <button id="boton-exportar" @click="abrirModalExportar()">Exportar CSV</button>
+                        <button id="boton-exportar" @click="abrirModalExportar()" aria-label="Exportar CSV" title="Exportar CSV">
+                            <img class="boton-icono-archivo" src="assets/imagenes/archivo-excel.svg" alt="" aria-hidden="true">
+                        </button>
+                        <button id="boton-exportar-reporte" @click="abrirModalExportarReporte()" aria-label="Exportar reporte PDF" title="Exportar reporte PDF">
+                            <img class="boton-icono-archivo" src="assets/imagenes/file-pdf-1754-svgrepo-com.svg" alt="" aria-hidden="true">
+                        </button>
                     </div>
                 </header>
 
@@ -106,7 +115,7 @@ $pdo = getDB();
                             </div>
 
                             <div class="modal-estadisticas__grafica">
-                                <canvas id="chart-hist-estadisticas-modal"></canvas>
+                                <div id="chart-hist-estadisticas-modal" class="grafica-amcharts"></div>
                             </div>
 
                             <div class="tabla-estadisticas"
@@ -159,7 +168,7 @@ $pdo = getDB();
                         <h2 x-text="tituloGraficaVisible('ponderacion', 'Ponderación')"></h2>
                         <button type="button" id="descargar-ponderacion" class="boton-secundario boton-descarga">Descargar gráfica</button>
                     </div>
-                    <canvas id="chart-ponderacion"></canvas>
+                    <div id="chart-ponderacion" class="grafica-amcharts"></div>
                 </section>
 
                 <section class="seccion-grafica" x-show="vistaActiva === 'riesgo'" x-cloak>
@@ -167,29 +176,40 @@ $pdo = getDB();
                         <h2 x-text="tituloGraficaVisible('riesgo', 'Riesgo', { incluirTm: false })"></h2>
                         <button type="button" id="descargar-riesgo" class="boton-secundario boton-descarga">Descargar gráfica</button>
                     </div>
-                    <canvas id="chart-riesgo"></canvas>
+                    <div id="chart-riesgo" class="grafica-amcharts"></div>
                 </section>
 
                 <section class="seccion-grafica" x-show="vistaActiva === 'tendencia'" x-cloak>
                     <div class="seccion-grafica__encabezado">
                         <h2 x-text="tituloGraficaVisible('tendencia', 'Tendencia')"></h2>
-                        <button type="button" id="descargar-tendencia" class="boton-secundario boton-descarga">Descargar gráfica</button>
                     </div>
-                    <canvas id="chart-tendencia"></canvas>
 
-                    <div class="tendencia-periodos">
-                        <div class="botones-periodo">
-                            <button type="button" :class="{ 'is-active': periodoTendencia === 'mes' }" @click="cambiarPeriodoTendencia('mes')">Mes</button>
-                            <button type="button" :class="{ 'is-active': periodoTendencia === 'semana' }" @click="cambiarPeriodoTendencia('semana')">Semana</button>
-                            <button type="button" :class="{ 'is-active': periodoTendencia === 'dia' }" @click="cambiarPeriodoTendencia('dia')">Día</button>
-                        </div>
+                    <div class="tendencia-atajos">
+                        <button class="grafica-card tendencia-atajo" @click="abrirModalTendencia('tendencia')">
+                            <div class="grafica-card__preview tendencia-atajo__preview tendencia-atajo__preview--linea">
+                                <span class="tendencia-atajo__icon" aria-hidden="true">↗</span>
+                            </div>
+                            <div class="grafica-card__body">
+                                <h3>Tendencia</h3>
+                                <p>Evolución por formato del TM seleccionado.</p>
+                                <small>Click para abrir la gráfica de tendencia en modal.</small>
+                            </div>
+                        </button>
+
+                        <button class="grafica-card tendencia-atajo" @click="abrirModalTendencia('uptime')">
+                            <div class="grafica-card__preview tendencia-atajo__preview tendencia-atajo__preview--uptime">
+                                <span class="tendencia-atajo__icon" aria-hidden="true">↑</span>
+                            </div>
+                            <div class="grafica-card__body">
+                                <h3>Tiempo disponible</h3>
+                                <p>Comparación de uptime con TM seleccionado y otros TM.</p>
+                                <small>Click para abrir la gráfica de tiempo disponible en modal.</small>
+                            </div>
+                        </button>
                     </div>
-                    <div class="seccion-grafica__encabezado seccion-grafica__encabezado--subtitulo" style="margin-top: 0.2rem;">
-                        <h2 x-text="tituloGraficaVisible('tendencia', 'Tiempo disponible')"></h2>
-                        <button type="button" id="descargar-uptime-vs-downtime" class="boton-secundario boton-descarga">Descargar gráfica</button>
-                    </div>
-                    <canvas id="chart-uptime"></canvas>
                 </section>
+
+                
 
                 <section class="seccion-grafica" x-show="vistaActiva === 'estadisticas'" x-cloak>
                     <div class="seccion-grafica__encabezado">
@@ -220,6 +240,58 @@ $pdo = getDB();
                         </button>
                     </div>
                 </section>
+
+                <div
+                    class="modal-tendencia"
+                    x-show="modalTendencia.abierto"
+                    x-cloak
+                    @keydown.escape.window="cerrarModalTendencia()">
+
+                    <div class="modal-tendencia__overlay" @click="cerrarModalTendencia()"></div>
+
+                    <div class="modal-tendencia__contenido">
+                        <div class="modal-tendencia__encabezado">
+                            <h3 x-text="modalTendencia.tipo === 'tendencia' ? 'Tendencia por periodo' : 'Tiempo disponible'"></h3>
+                            <button type="button" class="modal-tendencia__cerrar" @click="cerrarModalTendencia()">x</button>
+                        </div>
+
+                        <div class="modal-tendencia__body">
+                            <template x-if="modalTendencia.tipo === 'tendencia'">
+                                <div class="modal-tendencia__bloque">
+                                    <div class="seccion-grafica__encabezado seccion-grafica__encabezado--modal">
+                                        <h2 x-text="tituloGraficaVisible('tendencia', 'Tendencia')"></h2>
+                                    </div>
+
+                                    <div class="modal-tendencia__grafica-stack">
+                                        <section class="modal-tendencia__subgrafica">
+                                            <div class="modal-tendencia__grafica modal-tendencia__grafica--total">
+                                                <div id="chart-tendencia-mes" class="grafica-amcharts"></div>
+                                            </div>
+                                        </section>
+                                    </div>
+
+                                    <p class="tendencia-zoom-help">
+                                        Usa la rueda del mouse para hacer zoom in/out y navegar la tendencia por día, semana o mes.
+                                    </p>
+                                </div>
+                            </template>
+
+                            <template x-if="modalTendencia.tipo === 'uptime'">
+                                <div class="modal-tendencia__bloque">
+                                    <div class="seccion-grafica__encabezado seccion-grafica__encabezado--modal">
+                                        <h2 x-text="tituloGraficaVisible('tendencia', 'Tiempo disponible')"></h2>
+                                        <button type="button" id="descargar-uptime-vs-downtime" class="boton-descarga-modal">Descargar gráfica</button>
+                                    </div>
+
+                                    <div class="modal-tendencia__grafica">
+                                        <div id="chart-uptime" class="grafica-amcharts"></div>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+                </div>
+
             </main>
             <aside class="panel-filtros">
                     <h2>Filtros</h2>
@@ -551,10 +623,6 @@ $pdo = getDB();
                                 </select>
                             </label>
                             <label>
-                                Calidad de imagen
-                                <input type="number" min="0.1" max="1" step="0.01" x-model.number="modalExportarReporte.opcionesPdf.calidadImagen">
-                            </label>
-                            <label>
                                 Formato de imagen
                                 <select x-model="modalExportarReporte.opcionesPdf.mimeImagen">
                                     <option value="image/png">PNG</option>
@@ -631,6 +699,53 @@ $pdo = getDB();
                                         <span class="chip-codigo">
                                             <span x-text="codigo"></span>
                                             <button type="button" class="chip-codigo__quitar" @click.stop="quitarCodigoExportacion('riesgo', codigo, 'reporte')" aria-label="Quitar TM">×</button>
+                                        </span>
+                                    </template>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="modal-exportar__grupo modal-exportar__grupo--codigos">
+                            <h4>Tendencia</h4>
+                            <div class="modal-exportar__grupo-filtros">
+                                <label>
+                                    Planta
+                                    <select x-model="modalExportarReporte.secciones.tendencia.filtros.planta" @change="onCambioPlantaExportacion('tendencia', 'reporte')">
+                                        <option value="">Todas</option>
+                                        <?php echo obtenerOpcionesPlantas($pdo); ?>
+                                    </select>
+                                </label>
+                                <label>
+                                    Equipo
+                                    <select x-model="modalExportarReporte.secciones.tendencia.filtros.equipo" @change="onCambioEquipoExportacion('tendencia', 'reporte')">
+                                        <option value="">Todos</option>
+                                        <template x-for="equipo in (modalExportarReporte.opciones.tendencia.equipos || [])" :key="equipo">
+                                            <option :value="equipo" x-text="equipo"></option>
+                                        </template>
+                                    </select>
+                                </label>
+                                <label>
+                                    Programado
+                                    <select x-model="modalExportarReporte.secciones.tendencia.filtros.programado">
+                                        <?php echo obtenerOpcionesProgramado(); ?>
+                                    </select>
+                                </label>
+                                <label>
+                                    TM
+                                    <select x-model="modalExportarReporte.secciones.tendencia.filtros.codigo" @change="onCambioCodigoExportacion('tendencia', $event.target.value, 'reporte')">
+                                        <option value="">Selecciona un TM</option>
+                                        <template x-for="codigo in opcionesCodigosParaExportacionReporte('tendencia')" :key="String(codigo.Codigo)">
+                                            <option :value="codigo.Codigo" x-text="codigo.Descripcion ? `${codigo.Codigo} - ${codigo.Descripcion}` : codigo.Codigo"></option>
+                                        </template>
+                                    </select>
+                                </label>
+                            </div>
+                            <div class="modal-exportar__chips-panel">
+                                <div class="chips-codigos" x-show="modalExportarReporte.secciones.tendencia.filtros.codigos && modalExportarReporte.secciones.tendencia.filtros.codigos.length">
+                                    <template x-for="codigo in modalExportarReporte.secciones.tendencia.filtros.codigos" :key="codigo">
+                                        <span class="chip-codigo">
+                                            <span x-text="codigo"></span>
+                                            <button type="button" class="chip-codigo__quitar" @click.stop="quitarCodigoExportacion('tendencia', codigo, 'reporte')" aria-label="Quitar TM">×</button>
                                         </span>
                                     </template>
                                 </div>

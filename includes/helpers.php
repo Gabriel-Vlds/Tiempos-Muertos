@@ -158,6 +158,7 @@ function tmConstruirFiltrosTmDesdeRequest(array $columnas = [], bool $incluirCod
 
     $campoFecha = $columnas['fecha'] ?? 'Fecha';
     $campoPlanta = $columnas['planta'] ?? 'Planta';
+    $campoMini = $columnas['mini'] ?? 'Mini';
     $campoEquipo = $columnas['equipo'] ?? 'Equipo';
     $campoProgramado = $columnas['programado'] ?? 'Programado';
     $campoCodigo = $columnas['codigo'] ?? 'Codigo';
@@ -169,6 +170,7 @@ function tmConstruirFiltrosTmDesdeRequest(array $columnas = [], bool $incluirCod
     $params[':fechaFin'] = $fechaFin;
 
     $planta = tmNormalizarTexto(getParam('planta', ''));
+    $mini = tmNormalizarTexto(getParam('mini', ''));
     $equipo = tmNormalizarTexto(getParam('equipo', ''));
     $programado = tmNormalizarTexto(getParam('programado', ''));
     $codigo = tmNormalizarTexto(getParam('codigo', ''));
@@ -176,6 +178,11 @@ function tmConstruirFiltrosTmDesdeRequest(array $columnas = [], bool $incluirCod
     if ($planta !== '') {
         $condiciones[] = $campoPlanta . ' = :planta';
         $params[':planta'] = $planta;
+    }
+
+    if ($mini !== '') {
+        $condiciones[] = $campoMini . ' = :mini';
+        $params[':mini'] = $mini;
     }
 
     if ($equipo !== '') {

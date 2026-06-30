@@ -15,35 +15,36 @@ try {
         $periodo = 'mes';
     }
 
-    // Selecciona granularidad temporal según la vista solicitada.
     switch ($periodo) {
         case 'dia':
             $sql = "
                 SELECT
                     DATE(Fecha) AS ClavePeriodo,
                     DATE_FORMAT(MIN(Fecha), '%d/%m/%Y') AS EtiquetaPeriodo,
-                    DATE(MIN(Fecha)) AS FechaInicio,
-                    DATE(MAX(Fecha)) AS FechaFin,
+                    DATE(Fecha) AS FechaInicio,
+                    DATE(Fecha) AS FechaFin,
+                    COALESCE(NULLIF(TRIM(Formato), ''), 'SIN_FORMATO') AS Formato,
                     SUM(Horas) AS TotalHoras
                 FROM tm_uptime
                 WHERE {$filtros['where']}
-                GROUP BY DATE(Fecha)
-                ORDER BY FechaInicio
+                GROUP BY DATE(Fecha), COALESCE(NULLIF(TRIM(Formato), ''), 'SIN_FORMATO')
+                ORDER BY DATE(Fecha), Formato
             ";
             break;
 
         case 'semana':
             $sql = "
                 SELECT
-                    YEARWEEK(MIN(Fecha), 1) AS ClavePeriodo,
+                    YEARWEEK(Fecha, 1) AS ClavePeriodo,
                     CONCAT(YEAR(MIN(Fecha)), '-W', LPAD(WEEK(MIN(Fecha), 1), 2, '0')) AS EtiquetaPeriodo,
                     MIN(DATE(Fecha)) AS FechaInicio,
                     MAX(DATE(Fecha)) AS FechaFin,
+                    COALESCE(NULLIF(TRIM(Formato), ''), 'SIN_FORMATO') AS Formato,
                     SUM(Horas) AS TotalHoras
                 FROM tm_uptime
                 WHERE {$filtros['where']}
-                GROUP BY YEARWEEK(Fecha, 1)
-                ORDER BY ClavePeriodo
+                GROUP BY YEARWEEK(Fecha, 1), COALESCE(NULLIF(TRIM(Formato), ''), 'SIN_FORMATO')
+                ORDER BY YEARWEEK(Fecha, 1), Formato
             ";
             break;
 
@@ -52,14 +53,15 @@ try {
             $sql = "
                 SELECT
                     CONCAT(YEAR(MIN(Fecha)), '-', LPAD(MONTH(MIN(Fecha)), 2, '0')) AS ClavePeriodo,
-                    DATE_FORMAT(MIN(Fecha), '%b %Y') AS EtiquetaPeriodo,
+                    DATE_FORMAT(MIN(Fecha), '%Y-%m') AS EtiquetaPeriodo,
                     MIN(DATE(Fecha)) AS FechaInicio,
                     MAX(DATE(Fecha)) AS FechaFin,
+                    COALESCE(NULLIF(TRIM(Formato), ''), 'SIN_FORMATO') AS Formato,
                     SUM(Horas) AS TotalHoras
                 FROM tm_uptime
                 WHERE {$filtros['where']}
-                GROUP BY YEAR(Fecha), MONTH(Fecha)
-                ORDER BY YEAR(Fecha), MONTH(Fecha)
+                GROUP BY YEAR(Fecha), MONTH(Fecha), COALESCE(NULLIF(TRIM(Formato), ''), 'SIN_FORMATO')
+                ORDER BY YEAR(MIN(Fecha)), MONTH(MIN(Fecha)), Formato
             ";
             break;
     }

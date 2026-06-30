@@ -10,14 +10,15 @@ try {
     // Reutiliza constructor común para asegurar filtros consistentes.
     $filtros = tmConstruirFiltrosTmDesdeRequest();
 
-    // Agrupa por código y descripción para consolidar exposición al riesgo.
+    // Agrupa por codigo y agrega descripcion de forma segura para only_full_group_by.
     $sql = "
-        SELECT Codigo, Descripcion,
+        SELECT Codigo,
+               MAX(Descripcion) AS Descripcion,
                SUM(Horas) AS TotalHoras,
                COUNT(*) AS TotalEventos
         FROM tm_uptime
         WHERE {$filtros['where']}
-        GROUP BY Codigo, Descripcion
+        GROUP BY Codigo
         ORDER BY TotalHoras DESC, TotalEventos DESC
     ";
 

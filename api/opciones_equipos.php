@@ -12,6 +12,7 @@ try {
     $valores = [];
 
     $planta = trim((string)(getParam('planta', '')));
+    $mini = trim((string)(getParam('mini', '')));
     $fechaIni = trim((string)(getParam('fechaIni', '')));
     $fechaFin = trim((string)(getParam('fechaFin', '')));
     $programado = trim((string)(getParam('programado', '')));
@@ -19,6 +20,10 @@ try {
     if ($planta !== '') {
         $condiciones[] = 'Planta = :planta';
         $valores[':planta'] = $planta;
+    }
+    if ($mini !== '') {
+        $condiciones[] = 'Mini = :mini';
+        $valores[':mini'] = $mini;
     }
     if ($programado !== '') {
         $condiciones[] = 'Programado = :programado';

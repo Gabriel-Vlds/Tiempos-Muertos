@@ -1,10 +1,14 @@
 <?php
+//plantilla para config.php
+
 return [
-    'host' => '',
-    'port' => '',
-    'dbname' => '',
-    'user' => '',
+    'host' => '127.0.0.1',
+    'port' => 3306,
+    'dbname' => 'tm',
+    'user' => 'root',
     'password' => '',
-    'charset' => '',
+    'charset' = 'utf8mb4',
 ];
+
+
 ?>

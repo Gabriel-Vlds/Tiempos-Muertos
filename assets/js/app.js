@@ -22,6 +22,10 @@ function dashboard() {
             abierto: false,
             tipo: 'downtime',
         },
+        modalTendencia: {
+            abierto: false,
+        tipo: 'tendencia',
+        },
 
         vistasDisponibles: [
             {
@@ -83,12 +87,52 @@ function dashboard() {
             }
         },
 
+        async abrirModalTendencia(tipo) {
+            const tipoModal = (tipo === 'uptime') ? 'uptime' : 'tendencia';
+
+            if(!this.filtrosValidosParaVista('tendencia')) {
+                this.mensajeVista = this.obtenerMensajeFiltrosRequeridos('tendencia');
+                return;
+            }
+
+            this.modalTendencia.tipo = tipoModal;
+            this.modalTendencia.abierto = true;
+
+            await this.esperarRender();
+
+            if (tipoModal === 'tendencia') {
+                await this.cargarTendencia();
+            } else {
+                await this.cargarUptimeVsDowntime();
+            }
+        },
+
+        cerrarModalTendencia(){
+            this.modalTendencia.abierto = false;
+
+            if (this.charts.uptimeVsDowntime) {
+                this.charts.uptimeVsDowntime.destroy();
+                this.charts.uptimeVsDowntime = null;
+            }
+            this.disposeTendenciaAmcharts();
+        },
+
+        cerarModalTendencia(){
+            this.cerrarModalTendencia();
+        },
+
         async dibujarEstadisticasEnModal() {
             if (this.charts.histEstadisticasModal) this.charts.histEstadisticasModal.destroy();
 
-            await this.esperarCanvasListo('chart-hist-estadisticas-modal');
-            const ctx = this.getCanvasContext('chart-hist-estadisticas-modal');
-            if (!ctx) return;
+            await this.esperarRender();
+            const contenedor = document.getElementById('chart-hist-estadisticas-modal');
+            if (!contenedor) return;
+            contenedor.innerHTML = '';
+            const host = document.createElement('div');
+            host.className = 'grafica-amcharts';
+            host.style.width = '100%';
+            host.style.height = '100%';
+            contenedor.appendChild(host);
 
             const esUptime = this.modalEstadisticas.tipo === 'uptime';
             const bins = esUptime ? (this.datosEstadisticas.uptime?.bins || []) : (this.datosEstadisticas.downtime?.bins || []);
@@ -97,44 +141,86 @@ function dashboard() {
 
             if (bins.length === 0) return;
 
-            this.charts.histEstadisticasModal = new Chart(ctx, {
-                type: 'bar',
-                data: {
-                    labels: bins.map(b => `${Number(b.inicio).toFixed(2)} - ${Number(b.fin).toFixed(2)}`),
-                    datasets: [{
-                        label: etiqueta,
-                        data: bins.map(b => b.frecuencia),
-                        backgroundColor: color,
-                    }],
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    animation: false,
-                    scales: {
-                        x: {
-                            title: { display: true, text: 'Intervalo (horas)' },
-                        },
-                        y: {
-                            beginAtZero: true,
-                            title: { display: true, text: 'Frecuencia (veces)' },
-                        },
-                    },
-                },
+            const root = am5.Root.new(host);
+            root.setThemes([am5themes_Animated.new(root)]);
+
+            const chart = root.container.children.push(am5xy.XYChart.new(root, {
+                panX: false,
+                panY: false,
+                wheelX: 'none',
+                wheelY: 'none',
+            }));
+
+            const xAxis = chart.xAxes.push(am5xy.CategoryAxis.new(root, {
+                categoryField: 'intervalo',
+                renderer: am5xy.AxisRendererX.new(root, {
+                    minGridDistance: 40,
+                }),
+            }));
+            xAxis.get('renderer').labels.template.setAll({
+                rotation: -25,
+                centerY: am5.p50,
+                centerX: am5.p100,
+                oversizedBehavior: 'truncate',
+                maxWidth: 90,
             });
 
-            requestAnimationFrame(() => {
-                if (this.charts.histEstadisticasModal) this.charts.histEstadisticasModal.resize();
+            const yAxis = chart.yAxes.push(am5xy.ValueAxis.new(root, {
+                min: 0,
+                strictMinMax: false,
+                renderer: am5xy.AxisRendererY.new(root, {}),
+            }));
+
+            const series = chart.series.push(am5xy.ColumnSeries.new(root, {
+                name: etiqueta,
+                xAxis,
+                yAxis,
+                valueYField: 'frecuencia',
+                categoryXField: 'intervalo',
+                tooltip: am5.Tooltip.new(root, {
+                    labelText: '[bold]{name}[/]\n{categoryX}\nFrecuencia: {valueY}',
+                }),
+            }));
+
+            const colorCol = am5.color(color);
+            series.columns.template.setAll({
+                fill: colorCol,
+                stroke: colorCol,
+                width: am5.percent(88),
             });
+
+            const data = bins.map((b) => ({
+                intervalo: `${Number(b.inicio).toFixed(2)} - ${Number(b.fin).toFixed(2)}`,
+                frecuencia: Number(b.frecuencia || 0),
+            }));
+            xAxis.data.setAll(data);
+            series.data.setAll(data);
+
+            const exporting = am5plugins_exporting.Exporting.new(root, {
+                filePrefix: esUptime ? 'estadisticas_uptime' : 'estadisticas_downtime',
+                pngOptions: { quality: 1 },
+            });
+
+            this.charts.histEstadisticasModal = {
+                root,
+                hostEl: host,
+                exporting,
+                destroy() {
+                    if (exporting && typeof exporting.dispose === 'function') exporting.dispose();
+                    if (root && typeof root.dispose === 'function') root.dispose();
+                    if (host) host.innerHTML = '';
+                },
+            };
 
             const botonDescargaModal = document.getElementById('descargar-estadisticas-modal');
             if (botonDescargaModal) {
-                botonDescargaModal.onclick = () => {
+                botonDescargaModal.onclick = async () => {
                     if (!this.charts.histEstadisticasModal) return;
                     const subtitulo = esUptime ? 'Uptime' : 'Downtime';
                     const titulo = this.tituloGrafica('estadisticas', subtitulo);
                     const archivo = esUptime ? 'estadisticas_uptime.png' : 'estadisticas_downtime.png';
-                    this.descargarGraficoConTitulo(this.charts.histEstadisticasModal, archivo, titulo);
+                    const dataUri = await this.obtenerDataUriDesdeExporting(this.charts.histEstadisticasModal.exporting, host, 'png');
+                    this.descargarDataUriConTitulo(dataUri, archivo, titulo);
                 };
             }
         },
@@ -145,6 +231,7 @@ function dashboard() {
                     fechaIni: '',
                     fechaFin: '',
             planta: '',
+            mini: '',
             equipo: '',
             programado: '',
             codigos: [],
@@ -175,6 +262,38 @@ function dashboard() {
                 /* == Gráficos y exportación ==
                      Mantiene los charts activos y el modal de descarga sincronizado. */
         charts: {},
+        tendenciaAmchartsRoot: null,
+        tendenciaAmchartsExporting: null,
+        tendenciaAmchartsChart: null,
+        tendenciaAmchartsXAxis: null,
+        tendenciaAmchartsYAxis: null,
+        tendenciaAmchartsLegend: null,
+        tendenciaAmchartsHostEl: null,
+        tendenciaTotalAmchartsRoot: null,
+        tendenciaTotalAmchartsExporting: null,
+        tendenciaTotalAmchartsChart: null,
+        tendenciaTotalAmchartsXAxis: null,
+        tendenciaTotalAmchartsYAxis: null,
+        tendenciaTotalAmchartsHostEl: null,
+        tendenciaPeriodoAmcharts: {
+            mes: null,
+            semana: null,
+            dia: null,
+            donut: null,
+        },
+        tendenciaRenderToken: 0,
+        vistaCargaEnCurso: null,
+        vistaCargaEnCursoClave: '',
+        _imgPonderacionOffscreen: null,
+        _imgRiesgoOffscreen: null,
+        _imgTendenciaMesOffscreen: null,
+        _imgTendenciaSemanaOffscreen: null,
+        _imgTendenciaDiaOffscreen: null,
+        _imgTendenciaTotalOffscreen: null,
+        _imgTendenciaFormatoOffscreen: null,
+        _imgUptimeVsDowntimeOffscreen: null,
+        _datosRiesgoExportacion: [],
+        _filasTendenciaExportacion: [],
         modalExportar:{
             abierto: false,
             comunes: {
@@ -192,6 +311,15 @@ function dashboard() {
                     },
                 },
                 riesgo: {
+                    filtros: {
+                        planta: '',
+                        equipo: '',
+                        programado: '',
+                        codigo: '',
+                        codigos: [],
+                    },
+                },
+                tendencia: {
                     filtros: {
                         planta: '',
                         equipo: '',
@@ -242,6 +370,15 @@ function dashboard() {
                         codigos: [],
                     },
                 },
+                tendencia: {
+                    filtros: {
+                        planta: '',
+                        equipo: '',
+                        programado: '',
+                        codigo: '',
+                        codigos: [],
+                    },
+                },
                 estadisticas: {
                     filtros: {
                         planta: '',
@@ -256,11 +393,11 @@ function dashboard() {
             opciones: {
                 ponderacion: { equipos: [] },
                 riesgo: { equipos: [], codigos: [] },
+                tendencia: { equipos: [], codigos: [] },
                 estadisticas: { equipos: [], codigos: [] },
             },
             opcionesPdf: {
                 incluirGraficas: true,
-                calidadImagen: 0.92,
                 mimeImagen: 'image/png',
             },
         },
@@ -512,14 +649,16 @@ function dashboard() {
             const codigos = this.obtenerCodigosDrilldownActivos();
             const codigoPrincipal = codigos[0] || '';
             const descripcionPrincipal = codigoPrincipal
-                ? (this.opcionesCodigos.find(item => item.Codigo === codigoPrincipal)?.Descripcion || '')
-                : '';
+                ? (this.opcionesCodigos.find(item => item.Codigo === codigoPrincipal)?.Descripcion || '') : '';
 
             const modales = [this.modalExportar, this.modalExportarReporte];
             for (const modal of modales) {
                 if (!modal?.secciones) continue;
                 modal.secciones.riesgo.filtros.codigos = [...codigos];
                 modal.secciones.riesgo.filtros.codigo = codigos.join(',');
+
+                modal.secciones.tendencia.filtros.codigos = [...codigos];
+                modal.secciones.tendencia.filtros.codigo = codigos.join(',');
 
                 modal.secciones.estadisticas.filtros.codigos = [...codigos];
                 modal.secciones.estadisticas.filtros.codigo = codigos.join(',');
@@ -626,6 +765,15 @@ function dashboard() {
                         codigos: [],
                     },
                 },
+                tendencia: {
+                    filtros: {
+                        planta: this.filtros.planta,
+                        equipo: this.filtros.equipo,
+                        programado: this.filtros.programado,
+                        codigo: '',
+                        codigos: [],
+                    },
+                },
                 estadisticas: {
                     filtros: {
                         planta: this.filtros.planta,
@@ -662,8 +810,10 @@ function dashboard() {
             await Promise.all([
                 this.cargarOpcionesExportacionSeccion('ponderacion', tipoModal),
                 this.cargarOpcionesExportacionSeccion('riesgo', tipoModal),
+                this.cargarOpcionesExportacionSeccion('tendencia', tipoModal),
                 this.cargarOpcionesExportacionSeccion('estadisticas', tipoModal),
                 this.cargarOpcionesCodigosExportacion('riesgo', tipoModal),
+                this.cargarOpcionesCodigosExportacion('tendencia', tipoModal),
                 this.cargarOpcionesCodigosExportacion('estadisticas', tipoModal),
             ]);
 
@@ -709,8 +859,51 @@ function dashboard() {
                 this._imgTendenciaMesOffscreen = null;
                 this._imgTendenciaSemanaOffscreen = null;
                 this._imgTendenciaDiaOffscreen = null;
+                this._imgTendenciaTotalOffscreen = null;
+                this._imgTendenciaFormatoOffscreen = null;
                 this._imgUptimeVsDowntimeOffscreen = null;
+                this._datosRiesgoExportacion = [];
+                this._filasTendenciaExportacion = [];
             }
+        },
+
+        construirFilasTablaTendenciaPdf(datos, codigoSeleccionado = '') {
+            const filas = Array.isArray(datos) ? datos : [];
+            const codigo = String(codigoSeleccionado || '').trim();
+
+            const totalPorFormato = new Map();
+            let totalTmGeneral = 0;
+
+            for (const fila of filas) {
+                const formato = String(fila?.Formato ?? '').trim() || 'SIN_FORMATO';
+                const horas = Number(fila?.TotalHoras ?? 0);
+                const horasValidas = Number.isFinite(horas) ? Number(horas) : 0;
+                totalTmGeneral += horasValidas;
+                totalPorFormato.set(formato, Number(totalPorFormato.get(formato) || 0) + horasValidas);
+            }
+
+            return filas
+                .map((fila, indice) => {
+                    const fechaInicio = String(fila?.FechaInicio ?? '').trim();
+                    const fechaFin = String(fila?.FechaFin ?? '').trim();
+                    const formato = String(fila?.Formato ?? '').trim() || 'SIN_FORMATO';
+                    const horas = Number(fila?.TotalHoras ?? 0);
+                    const totalFormato = Number(totalPorFormato.get(formato) || 0);
+                    const porcentajeFormatoTm = totalTmGeneral > 0
+                        ? (totalFormato / totalTmGeneral) * 100
+                        : 0;
+
+                    return {
+                        indice: indice + 1,
+                        codigo,
+                        porcentajeFormatoTm: Number.isFinite(porcentajeFormatoTm) ? Number(porcentajeFormatoTm) : 0,
+                        formato,
+                        fechaInicio,
+                        fechaFin,
+                        duracionTmHoras: Number.isFinite(horas) ? Number(horas) : 0,
+                    };
+                })
+                .filter((fila) => fila.formato || fila.duracionTmHoras > 0 || fila.porcentajeFormatoTm > 0);
         },
 
         construirPayloadExportacionBase(tipoModal = 'csv') {
@@ -730,7 +923,7 @@ function dashboard() {
 
             return {
                 contrato: 'exportacion-unificada',
-                orden: ['ponderacion', 'riesgo', 'estadisticas'],
+                orden: ['ponderacion', 'riesgo', 'tendencia', 'estadisticas'],
                 comunes: {
                     fechaIni,
                     fechaFin,
@@ -756,6 +949,20 @@ function dashboard() {
                             fechaFin,
                             codigo: codigosRiesgo.join(','),
                             codigos: codigosRiesgo,
+                        },
+                    },
+                    {
+                        clave: 'tendencia',
+                        filtros: {
+                            ...modal.secciones.tendencia.filtros,
+                            fechaIni,
+                            fechaFin,
+                            codigo: (Array.isArray(modal.secciones.tendencia.filtros.codigos) && modal.secciones.tendencia.filtros.codigos.length > 0)
+                                ? modal.secciones.tendencia.filtros.codigos.join(',')
+                                : (modal.secciones.tendencia.filtros.codigo || ''),
+                            codigos: Array.isArray(modal.secciones.tendencia.filtros.codigos)
+                                ? [...new Set(modal.secciones.tendencia.filtros.codigos.map(codigo => String(codigo).trim()).filter(Boolean))]
+                                : [],
                         },
                     },
                     {
@@ -832,26 +1039,71 @@ function dashboard() {
                 inicio: Number(bin.inicio || 0),
                 fin: Number(bin.fin || 0),
                 frecuencia: Number(bin.frecuencia || 0),
+                densidad: Number(bin.densidad || 0),
+                densidadAcumulada: Number(bin.densidadAcumulada || 0),
+            }));
+        },
+
+        construirFilasIndiceRiesgoPdf() {
+            const datos = Array.isArray(this._datosRiesgoExportacion) ? this._datosRiesgoExportacion : [];
+            const acumulado = new Map();
+
+            datos.forEach((fila) => {
+                const codigo = String(fila?.Codigo || '').trim();
+                if (!codigo) return;
+
+                const actual = acumulado.get(codigo) || {
+                    codigo,
+                    descripcion: String(fila?.Descripcion || '').trim(),
+                    totalEventos: 0,
+                    totalHoras: 0,
+                };
+
+                actual.descripcion = actual.descripcion || String(fila?.Descripcion || '').trim();
+                actual.totalEventos += Number(fila?.TotalEventos || 0);
+                actual.totalHoras += Number(fila?.TotalHoras || 0);
+                acumulado.set(codigo, actual);
+            });
+
+            return Array.from(acumulado.values()).map((fila, indice) => ({
+                indice: indice + 1,
+                codigo: fila.codigo,
+                descripcion: fila.descripcion,
+                totalEventos: Number(fila.totalEventos || 0),
+                totalHoras: Number(fila.totalHoras || 0),
             }));
         },
 
         construirSeccionesReportePdf(opcionesPdf = {}) {
             const incluirGraficas = opcionesPdf.incluirGraficas !== false;
             const mimeImagen = this.normalizarMimeImagenPdf(opcionesPdf.mimeImagen);
-            const calidadImagen = this.normalizarCalidadImagenPdf(opcionesPdf.calidadImagen);
+            const calidadImagen = this.normalizarCalidadImagenPdf();
 
             const capturaOCanvas = (clave, chart) => {
                 if (!incluirGraficas) return '';
-                // Si el canvas del DOM está visible, captura desde el chart en vivo.
-                const ids = { ponderacion: 'chart-ponderacion', riesgo: 'chart-riesgo', tendencia: 'chart-tendencia', uptime_vs_downtime: 'chart-uptime' };
+                const ids = {
+                    ponderacion: 'chart-ponderacion',
+                    
+                    riesgo: 'chart-riesgo',
+                    uptime_vs_downtime: 'chart-uptime',
+                };
                 const id = ids[clave];
                 const canvas = id ? document.getElementById(id) : null;
                 const rect = canvas?.getBoundingClientRect();
+
                 if (chart?.canvas && rect && rect.width > 0) {
                     return this.capturarImagenGraficaPdf(chart, mimeImagen, calidadImagen);
                 }
-                // Si no, usa la imagen offscreen precalculada.
-                const offscreen = { ponderacion: this._imgPonderacionOffscreen, riesgo: this._imgRiesgoOffscreen, tendencia_mes: this._imgTendenciaMesOffscreen, tendencia_semana: this._imgTendenciaSemanaOffscreen, tendencia_dia: this._imgTendenciaDiaOffscreen, uptime_vs_downtime: this._imgUptimeVsDowntimeOffscreen };
+
+                const offscreen = {
+                    ponderacion: this._imgPonderacionOffscreen,
+                    riesgo: this._imgRiesgoOffscreen,
+                    tendencia_mes: this._imgTendenciaMesOffscreen,
+                    tendencia_semana: this._imgTendenciaSemanaOffscreen,
+                    tendencia_dia: this._imgTendenciaDiaOffscreen,
+                    uptime_vs_downtime: this._imgUptimeVsDowntimeOffscreen,
+                };
+
                 return offscreen[clave] || '';
             };
 
@@ -866,13 +1118,37 @@ function dashboard() {
 
             const tablaDowntime = this.construirFilasTablaEstadisticasPdf('downtime');
             const tablaUptime = this.construirFilasTablaEstadisticasPdf('uptime');
+            const tablaIndiceRiesgo = this.construirFilasIndiceRiesgoPdf();
+            const tablaTendencia = Array.isArray(this._filasTendenciaExportacion)
+                ? this._filasTendenciaExportacion
+                : [];
 
             return {
                 graficas,
                 tablas: {
+                    riesgo: {
+                        indices: {
+                            titulo: 'Riesgo - Indice de codigos TM',
+                            filas: tablaIndiceRiesgo,
+                        },
+                    },
                     estadisticas: {
-                        downtime: { filas: tablaDowntime, totalFrecuencia: tablaDowntime.reduce((s, f) => s + Number(f.frecuencia || 0), 0) },
-                        uptime: { filas: tablaUptime, totalFrecuencia: tablaUptime.reduce((s, f) => s + Number(f.frecuencia || 0), 0) },
+                        downtime: {
+                            titulo: 'Tabla de intervalos (Downtime)',
+                            filas: tablaDowntime,
+                            totalFrecuencia: tablaDowntime.reduce((s, f) => s + Number(f.frecuencia || 0), 0),
+                        },
+                        uptime: {
+                            titulo: 'Tabla de intervalos (Uptime)',
+                            filas: tablaUptime,
+                            totalFrecuencia: tablaUptime.reduce((s, f) => s + Number(f.frecuencia || 0), 0),
+                        },
+                    },
+                    tendencia: {
+                        detalle: {
+                            titulo: 'Tabla de tendencia (detalle por formato)',
+                            filas: tablaTendencia,
+                        },
                     },
                 },
             };
@@ -887,57 +1163,1676 @@ function dashboard() {
 
         async renderizarPonderacionOffscreen(datos, mime, calidad) {
             if (!datos?.length) return '';
-            const canvas = this.crearCanvasOffscreen();
-            const chart = new Chart(canvas.getContext('2d'), {
-                type: 'bar',
-                data: {
-                    labels: datos.map(d => `${d.Planta} - ${d.Equipo}`),
-                    datasets: [{ label: 'Ponderación', data: datos.map(d => d.Ponderacion), backgroundColor: '#f08080' }],
-                },
-                options: { indexAxis: 'y', responsive: false, animation: false,
-                    scales: { x: { title: { display: true, text: 'Ponderacion (indice)' } }, y: { title: { display: true, text: 'Equipo' } } } },
+            const data = [...datos]
+                .sort((a, b) => Number(b?.Ponderacion || 0) - Number(a?.Ponderacion || 0))
+                .slice(0, 20)
+                .map((d) => ({
+                    equipoEtiqueta: `${d.Planta} - ${d.Equipo}`,
+                    ponderacion: Number(d.Ponderacion || 0),
+                }));
+
+            const alturaGrafica = Math.max(520, (data.length * 22) + 140);
+            const host = document.createElement('div');
+            host.style.position = 'fixed';
+            host.style.left = '-10000px';
+            host.style.top = '0';
+            host.style.width = '1200px';
+            host.style.height = `${alturaGrafica}px`;
+            document.body.appendChild(host);
+
+            let root = null;
+            let exporting = null;
+            try {
+                root = am5.Root.new(host);
+                root.setThemes([am5themes_Animated.new(root)]);
+
+                const chart = root.container.children.push(am5xy.XYChart.new(root, {
+                    panX: false,
+                    panY: true,
+                    wheelX: 'none',
+                    wheelY: 'none',
+                }));
+
+                const yRenderer = am5xy.AxisRendererY.new(root, {
+                    minGridDistance: 10,
+                });
+                const yAxis = chart.yAxes.push(am5xy.CategoryAxis.new(root, {
+                    categoryField: 'equipoEtiqueta',
+                    renderer: yRenderer,
+                }));
+                yAxis.get('renderer').set('inversed', true);
+                yRenderer.labels.template.setAll({
+                    fontSize: 9,
+                    oversizedBehavior: 'truncate',
+                    maxWidth: 380,
+                });
+                const xAxis = chart.xAxes.push(am5xy.ValueAxis.new(root, {
+                    min: 0,
+                    renderer: am5xy.AxisRendererX.new(root, {}),
+                }));
+
+                const series = chart.series.push(am5xy.ColumnSeries.new(root, {
+                    name: 'Ponderación',
+                    xAxis,
+                    yAxis,
+                    valueXField: 'ponderacion',
+                    categoryYField: 'equipoEtiqueta',
+                }));
+                const color = am5.color(0xf08080);
+                series.columns.template.setAll({ fill: color, stroke: color, height: am5.percent(68) });
+
+                yAxis.data.setAll(data);
+                series.data.setAll(data);
+
+                exporting = am5plugins_exporting.Exporting.new(root, {
+                    filePrefix: 'grafico_ponderacion_pdf',
+                    pngOptions: { quality: 1 },
+                });
+
+                await new Promise(requestAnimationFrame);
+                await new Promise(requestAnimationFrame);
+                return await this.obtenerDataUriDesdeExporting(exporting, host, 'png');
+            } finally {
+                if (exporting && typeof exporting.dispose === 'function') exporting.dispose();
+                if (root && typeof root.dispose === 'function') root.dispose();
+                host.remove();
+            }
+        },
+
+        agregarFondoCriticidadRiesgo(root, chart, divisiones = 6) {
+            if (!root || !chart) return;
+
+            const overlay = am5.Container.new(root, {
+                width: am5.percent(100),
+                height: am5.percent(100),
+                isMeasured: false,
+                interactive: false,
             });
-            const img = canvas.toDataURL(mime, calidad);
-            chart.destroy();
-            return img;
+
+            chart.plotContainer.children.unshift(overlay);
+
+            const total = Math.max(2, Number(divisiones || 5));
+            const paso = 100 / total;
+
+            const colorCelda = (fila, columna) => {
+                const intensidad = ((columna / (total - 1)) + ((total - 1 - fila) / (total - 1))) / 2;
+
+                if (intensidad >= 0.68) {
+                    return am5.color(0xdc2626);
+                }
+                if (intensidad >= 0.48) {
+                    return am5.color(0xfacc15);
+                }
+                return am5.color(0xffffff);
+            };
+
+            const opacidadCelda = (fila, columna) => {
+                const intensidad = ((columna / (total - 1)) + ((total - 1 - fila) / (total - 1))) / 2;
+                if (intensidad >= 0.68) return 0.30;
+                if (intensidad >= 0.48) return 0.22;
+                return 0.14;
+            };
+
+            for (let fila = 0; fila < total; fila++) {
+                for (let columna = 0; columna < total; columna++) {
+                    overlay.children.push(am5.Rectangle.new(root, {
+                        x: am5.percent(columna * paso),
+                        y: am5.percent(fila * paso),
+                        width: am5.percent(paso),
+                        height: am5.percent(paso),
+                        fill: colorCelda(fila, columna),
+                        fillOpacity: opacidadCelda(fila, columna),
+                        stroke: am5.color(0xffffff),
+                        strokeOpacity: 0.45,
+                        strokeWidth: 1,
+                    }));
+                }
+            }
         },
 
         async renderizarRiesgoOffscreen(datos, mime, calidad) {
             if (!datos?.length) return '';
-            const canvas = this.crearCanvasOffscreen();
-            const chart = new Chart(canvas.getContext('2d'), {
-                type: 'scatter',
-                data: {
-                    datasets: [{
-                        label: 'TM',
-                        data: datos.map(d => ({ x: parseFloat(d.TotalHoras), y: parseInt(d.TotalEventos) })),
-                        backgroundColor: '#dc2626', pointRadius: 8,
-                    }],
-                },
-                options: { responsive: false, animation: false,
-                    scales: { x: { title: { display: true, text: 'Horas de downtime' } }, y: { title: { display: true, text: 'Número de Eventos' } } } },
-            });
-            const img = canvas.toDataURL(mime, calidad);
-            chart.destroy();
-            return img;
+            const host = document.createElement('div');
+            host.style.position = 'fixed';
+            host.style.left = '-10000px';
+            host.style.top = '0';
+            host.style.width = '1200px';
+            host.style.height = '620px';
+            document.body.appendChild(host);
+
+            let root = null;
+            let exporting = null;
+            try {
+                root = am5.Root.new(host);
+                root.setThemes([am5themes_Animated.new(root)]);
+
+                const chart = root.container.children.push(am5xy.XYChart.new(root, {
+                    panX: false,
+                    panY: false,
+                    wheelX: 'none',
+                    wheelY: 'none',
+                }));
+
+                const xAxis = chart.xAxes.push(am5xy.ValueAxis.new(root, {
+                    min: 0,
+                    renderer: am5xy.AxisRendererX.new(root, {}),
+                }));
+                const yAxis = chart.yAxes.push(am5xy.ValueAxis.new(root, {
+                    min: 0,
+                    renderer: am5xy.AxisRendererY.new(root, {}),
+                }));
+
+                this.agregarFondoCriticidadRiesgo(root, chart, 6);
+
+                const series = chart.series.push(am5xy.LineSeries.new(root, {
+                    name: 'TM',
+                    xAxis,
+                    yAxis,
+                    valueXField: 'x',
+                    valueYField: 'y',
+                }));
+                series.strokes.template.setAll({ visible: false, strokeOpacity: 0 });
+                series.fills.template.setAll({ visible: false, fillOpacity: 0 });
+                series.bullets.push((_root, _series, dataItem) => {
+                    const marker = am5.Container.new(root, {
+                        width: 18,
+                        height: 18,
+                        centerX: am5.p50,
+                        centerY: am5.p50,
+                    });
+                    const circle = am5.Circle.new(root, {
+                        radius: 8,
+                        fill: am5.color(0xdc2626),
+                        stroke: am5.color(0x000000),
+                        strokeWidth: 1,
+                    });
+                    const label = am5.Label.new(root, {
+                        text: String(dataItem?.dataContext?.indice ?? ''),
+                        centerX: am5.p50,
+                        centerY: am5.p50,
+                        fill: am5.color(0xffffff),
+                        fontSize: 10,
+                        fontWeight: '700',
+                    });
+                    marker.children.push(circle);
+                    marker.children.push(label);
+                    return am5.Bullet.new(root, { sprite: marker });
+                });
+
+                const data = datos.map((d, indice) => ({
+                    x: Number(parseFloat(d.TotalHoras) || 0),
+                    y: Number(parseInt(d.TotalEventos, 10) || 0),
+                    indice: indice + 1,
+                }));
+                series.data.setAll(data);
+
+                exporting = am5plugins_exporting.Exporting.new(root, {
+                    filePrefix: 'grafico_riesgo_pdf',
+                    pngOptions: { quality: 1 },
+                });
+
+                await new Promise(requestAnimationFrame);
+                await new Promise(requestAnimationFrame);
+                return await this.obtenerDataUriDesdeExporting(exporting, host, 'png');
+            } finally {
+                if (exporting && typeof exporting.dispose === 'function') exporting.dispose();
+                if (root && typeof root.dispose === 'function') root.dispose();
+                host.remove();
+            }
         },
 
         async renderizarTendenciaOffscreen(datos, mime, calidad) {
-            if (!datos?.length) return '';
-            const codigoActual = this.obtenerCodigoSeleccionado();
-            const canvas = this.crearCanvasOffscreen();
-            const chart = new Chart(canvas.getContext('2d'), {
-                type: 'bar',
-                data: {
-                    labels: datos.map(d => d.EtiquetaPeriodo ?? d.NombreMes ?? d.ClavePeriodo ?? ''),
-                    datasets: [{ label: `Downtime - ${codigoActual.codigo}${codigoActual.descripcion ? ' - ' + codigoActual.descripcion : ''}`, data: datos.map(d => Number(d.TotalHoras ?? 0)), backgroundColor: '#3498db' }],
-                },
-                options: { responsive: false, animation: false,
-                    scales: { x: { title: { display: true, text: 'Periodo' } }, y: { beginAtZero: true, title: { display: true, text: 'Horas de downtime' } } } },
+            return await this.renderizarTendenciaFormatoAmchartsOffscreen(datos, mime, calidad);
+        },
+
+        obtenerClavePeriodoTendencia(fechaTs, periodo) {
+            const fecha = new Date(fechaTs);
+            if (!(fecha instanceof Date) || Number.isNaN(fecha.getTime())) {
+                return null;
+            }
+
+            const anio = fecha.getUTCFullYear();
+            const mes = String(fecha.getUTCMonth() + 1).padStart(2, '0');
+            const dia = String(fecha.getUTCDate()).padStart(2, '0');
+
+            if (periodo === 'dia') {
+                return {
+                    clave: `${anio}-${mes}-${dia}`,
+                    etiqueta: `${dia}/${mes}/${anio}`,
+                };
+            }
+
+            if (periodo === 'semana') {
+                const fechaIso = new Date(fechaTs);
+                fechaIso.setUTCHours(0, 0, 0, 0);
+                const diaSemana = fechaIso.getUTCDay() || 7;
+                fechaIso.setUTCDate(fechaIso.getUTCDate() + 4 - diaSemana);
+                const anioSemana = fechaIso.getUTCFullYear();
+                const inicioAnio = new Date(Date.UTC(anioSemana, 0, 1));
+                const semana = Math.ceil((((fechaIso - inicioAnio) / 86400000) + 1) / 7);
+                const semanaClave = String(semana).padStart(2, '0');
+                return {
+                    clave: `${anioSemana}-W${semanaClave}`,
+                    etiqueta: `${anioSemana}-W${semanaClave}`,
+                };
+            }
+
+            return {
+                clave: `${anio}-${mes}`,
+                etiqueta: `${anio}-${mes}`,
+            };
+        },
+
+        agruparTendenciaTotalPorPeriodo(datos, periodo) {
+            const filas = Array.isArray(datos) ? datos : [];
+            const periodosMap = new Map();
+
+            for (const fila of filas) {
+                const fechaTexto = String(fila?.FechaInicio ?? fila?.FechaFin ?? '').trim();
+                if (!fechaTexto) continue;
+
+                const fechaTs = Date.parse(`${fechaTexto}T00:00:00Z`);
+                if (!Number.isFinite(fechaTs)) continue;
+
+                const clavePeriodo = this.obtenerClavePeriodoTendencia(fechaTs, periodo);
+                if (!clavePeriodo) continue;
+
+                const totalHoras = Number(fila?.TotalHoras ?? 0);
+                const horas = Number.isFinite(totalHoras) ? totalHoras : 0;
+
+                if (!periodosMap.has(clavePeriodo.clave)) {
+                    periodosMap.set(clavePeriodo.clave, {
+                        periodo: clavePeriodo.etiqueta,
+                        totalHoras: 0,
+                        _sortKey: clavePeriodo.clave,
+                    });
+                }
+
+                const item = periodosMap.get(clavePeriodo.clave);
+                item.totalHoras += horas;
+            }
+
+            return Array.from(periodosMap.values())
+                .sort((a, b) => String(a._sortKey).localeCompare(String(b._sortKey)))
+                .map((item) => {
+                    const limpio = { ...item };
+                    delete limpio._sortKey;
+                    return limpio;
+                });
+        },
+
+        agruparTendenciaPorPeriodoYFormato(datos, periodo) {
+            const filas = Array.isArray(datos) ? datos : [];
+            const formatosSet = new Set();
+            const periodosMap = new Map();
+
+            for (const fila of filas) {
+                const formatoBruto = String(fila?.Formato ?? '').trim();
+                const formato = formatoBruto || 'SIN_FORMATO';
+                const fechaTexto = String(fila?.FechaInicio ?? fila?.FechaFin ?? '').trim();
+                if (!fechaTexto) continue;
+
+                const fechaTs = Date.parse(`${fechaTexto}T00:00:00Z`);
+                if (!Number.isFinite(fechaTs)) continue;
+
+                const clavePeriodo = this.obtenerClavePeriodoTendencia(fechaTs, periodo);
+                if (!clavePeriodo) continue;
+
+                const totalHoras = Number(fila?.TotalHoras ?? 0);
+                const horas = Number.isFinite(totalHoras) ? totalHoras : 0;
+
+                formatosSet.add(formato);
+
+                if (!periodosMap.has(clavePeriodo.clave)) {
+                    periodosMap.set(clavePeriodo.clave, {
+                        periodo: clavePeriodo.etiqueta,
+                        fechaTs,
+                        totalHorasPeriodo: 0,
+                        _sortKey: clavePeriodo.clave,
+                    });
+                }
+
+                const item = periodosMap.get(clavePeriodo.clave);
+                if (!Number.isFinite(item.fechaTs) || fechaTs < item.fechaTs) {
+                    item.fechaTs = fechaTs;
+                }
+                item[formato] = Number(item[formato] || 0) + horas;
+                item.totalHorasPeriodo += horas;
+            }
+
+            const formatos = Array.from(formatosSet).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+            const series = Array.from(periodosMap.values())
+                .sort((a, b) => String(a._sortKey).localeCompare(String(b._sortKey)))
+                .map((item) => {
+                    const limpio = { ...item };
+                    delete limpio._sortKey;
+                    for (const formato of formatos) {
+                        limpio[formato] = Number(limpio[formato] || 0);
+                    }
+                    return limpio;
+                });
+
+            return { series, formatos };
+        },
+
+        construirDatosTendenciaDonut(datos) {
+            const filas = Array.isArray(datos) ? datos : [];
+            const acumuladoFormato = new Map();
+            let totalTm = 0;
+
+            for (const fila of filas) {
+                const formatoBruto = String(fila?.Formato ?? '').trim();
+                const formato = formatoBruto || 'SIN_FORMATO';
+                const totalHoras = Number(fila?.TotalHoras ?? 0);
+                const horas = Number.isFinite(totalHoras) ? totalHoras : 0;
+
+                totalTm += horas;
+                acumuladoFormato.set(formato, Number(acumuladoFormato.get(formato) || 0) + horas);
+            }
+
+            const formatos = Array.from(acumuladoFormato.entries())
+                .map(([formato, horas]) => ({ formato, horas: Number(horas || 0) }))
+                .filter((item) => item.horas > 0)
+                .sort((a, b) => b.horas - a.horas);
+
+            return {
+                totalTm: Number(totalTm || 0),
+                formatos,
+            };
+        },
+
+        construirMapaColoresFormatosTendencia(datos) {
+            const filas = Array.isArray(datos) ? datos : [];
+            const formatos = [...new Set(filas.map((fila) => {
+                const formatoBruto = String(fila?.Formato ?? '').trim();
+                return formatoBruto || 'SIN_FORMATO';
+            }))].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+
+            const mapa = new Map();
+            formatos.forEach((formato, indice) => {
+                mapa.set(formato, this.getColorFormatoPorIndice(indice));
             });
-            const img = canvas.toDataURL(mime, calidad);
-            chart.destroy();
-            return img;
+
+            return mapa;
+        },
+
+        async dibujarTendenciaNestedDonut(datos, token = this.tendenciaRenderToken) {
+            if (token !== this.tendenciaRenderToken) return;
+            await this.esperarRender();
+            if (token !== this.tendenciaRenderToken) return;
+
+            const contenedor = document.getElementById('chart-tendencia-donut');
+            if (!contenedor) return;
+
+            this.disposeTendenciaPeriodo('donut');
+
+            const host = this.obtenerHostTendenciaPeriodo(contenedor, 'donut');
+            if (!(host instanceof Element)) return;
+
+            const datosDonut = this.construirDatosTendenciaDonut(datos);
+            if (!datosDonut.totalTm || !Array.isArray(datosDonut.formatos) || datosDonut.formatos.length === 0) {
+                return;
+            }
+
+            const coloresFormato = this.construirMapaColoresFormatosTendencia(datos);
+
+            const root = am5.Root.new(host);
+            root.setThemes([am5themes_Animated.new(root)]);
+
+            const chart = root.container.children.push(am5percent.PieChart.new(root, {
+                layout: root.verticalLayout,
+                innerRadius: am5.percent(32),
+            }));
+
+            const innerData = datosDonut.formatos.map((item, indice) => {
+                const colorHex = coloresFormato.get(item.formato) || this.getColorFormatoPorIndice(indice);
+                return {
+                    category: `Formato ${item.formato}`,
+                    value: Number(item.horas || 0),
+                    fill: typeof colorHex === 'string' && colorHex.startsWith('#') ? am5.color(colorHex) : am5.color(0x2563eb),
+                };
+            });
+
+            const innerSeries = chart.series.push(am5percent.PieSeries.new(root, {
+                name: 'Formatos',
+                valueField: 'value',
+                categoryField: 'category',
+                radius: am5.percent(64),
+                innerRadius: am5.percent(36),
+                legendLabelText: '{category}',
+                legendValueText: '{valuePercentTotal.formatNumber("#,##0.0")}%',
+                tooltip: am5.Tooltip.new(root, {
+                    labelText: '[bold]{category}[/]\nHoras: {value.formatNumber("#,##0.00")} h\nParticipacion: {valuePercentTotal.formatNumber("#,##0.0")}% ',
+                }),
+            }));
+            innerSeries.data.setAll(innerData);
+            innerSeries.slices.template.adapters.add('fill', (_fill, target) => target.dataItem?.dataContext?.fill || am5.color(0x2563eb));
+            innerSeries.slices.template.adapters.add('stroke', (_stroke, target) => target.dataItem?.dataContext?.fill || am5.color(0x2563eb));
+            innerSeries.labels.template.setAll({ fontSize: 11, oversizedBehavior: 'wrap' });
+
+            const outerSeries = chart.series.push(am5percent.PieSeries.new(root, {
+                name: 'Total TM',
+                valueField: 'value',
+                categoryField: 'category',
+                radius: am5.percent(92),
+                innerRadius: am5.percent(68),
+                legendLabelText: '{category}',
+                legendValueText: '{value.formatNumber("#,##0.00")} h',
+                tooltip: am5.Tooltip.new(root, {
+                    labelText: '[bold]{category}[/]\nHoras: {value.formatNumber("#,##0.00")} h',
+                }),
+            }));
+            outerSeries.data.setAll([
+                {
+                    category: 'Total TM',
+                    value: Number(datosDonut.totalTm || 0),
+                    fill: am5.color(0x4b5563),
+                },
+            ]);
+            outerSeries.slices.template.adapters.add('fill', (_fill, target) => target.dataItem?.dataContext?.fill || am5.color(0x4b5563));
+            outerSeries.slices.template.adapters.add('stroke', (_stroke, target) => target.dataItem?.dataContext?.fill || am5.color(0x4b5563));
+            outerSeries.labels.template.set('forceHidden', true);
+            outerSeries.ticks.template.set('forceHidden', true);
+
+            const legend = chart.children.push(am5.Legend.new(root, {
+                centerX: am5.p50,
+                x: am5.p50,
+                width: am5.percent(100),
+                layout: am5.GridLayout.new(root, {
+                    maxColumns: 3,
+                    fixedWidthGrid: true,
+                }),
+            }));
+            legend.labels.template.setAll({ fontSize: 11, fontWeight: '500' });
+            legend.data.setAll(innerSeries.dataItems);
+
+            const etiquetaCentro = chart.seriesContainer.children.push(am5.Label.new(root, {
+                text: `Total TM\n${Number(datosDonut.totalTm || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} h`,
+                centerX: am5.percent(50),
+                centerY: am5.percent(50),
+                textAlign: 'center',
+                fontSize: 13,
+                fontWeight: '600',
+                fill: am5.color(0x1f2937),
+            }));
+            etiquetaCentro.setAll({ x: am5.percent(50), y: am5.percent(50) });
+
+            this.tendenciaPeriodoAmcharts.donut = {
+                root,
+                chart,
+                legend,
+                hostEl: host,
+                exporting: null,
+            };
+        },
+
+        construirDatosTendenciaMesZoom(datos) {
+            const filas = Array.isArray(datos) ? datos : [];
+            const formatosSet = new Set();
+            const porFecha = new Map();
+
+            for (const fila of filas) {
+                const fechaTexto = String(fila?.FechaInicio ?? fila?.FechaFin ?? '').trim();
+                if (!fechaTexto) continue;
+
+                const fechaTs = Date.parse(`${fechaTexto}T00:00:00Z`);
+                if (!Number.isFinite(fechaTs)) continue;
+
+                const formatoBruto = String(fila?.Formato ?? '').trim();
+                const formato = formatoBruto || 'SIN_FORMATO';
+                const totalHoras = Number(fila?.TotalHoras ?? 0);
+                const horas = Number.isFinite(totalHoras) ? totalHoras : 0;
+
+                if (!porFecha.has(fechaTs)) {
+                    porFecha.set(fechaTs, {
+                        fechaTs,
+                        totalCodigo: 0,
+                    });
+                }
+
+                const item = porFecha.get(fechaTs);
+                item.totalCodigo += horas;
+                item[formato] = Number(item[formato] || 0) + horas;
+                formatosSet.add(formato);
+            }
+
+            const formatos = Array.from(formatosSet).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+            const series = Array.from(porFecha.values())
+                .sort((a, b) => Number(a.fechaTs) - Number(b.fechaTs))
+                .map((item) => {
+                    const limpio = {
+                        fechaTs: Number(item.fechaTs),
+                        totalCodigo: Number(item.totalCodigo || 0),
+                    };
+                    for (const formato of formatos) {
+                        limpio[formato] = Number(item[formato] || 0);
+                    }
+                    return limpio;
+                });
+
+            return { series, formatos };
+        },
+
+        construirMarcadoresFormatoTendencia(datos, coloresFormato) {
+            const filas = Array.isArray(datos) ? datos : [];
+            const porFecha = new Map();
+
+            for (const fila of filas) {
+                const fechaTexto = String(fila?.FechaInicio ?? fila?.FechaFin ?? '').trim();
+                if (!fechaTexto) continue;
+
+                const fechaTs = Date.parse(`${fechaTexto}T00:00:00Z`);
+                if (!Number.isFinite(fechaTs)) continue;
+
+                const formatoBruto = String(fila?.Formato ?? '').trim();
+                const formato = formatoBruto || 'SIN_FORMATO';
+                const horasValor = Number(fila?.TotalHoras ?? 0);
+                const horas = Number.isFinite(horasValor) ? horasValor : 0;
+
+                const actual = porFecha.get(fechaTs);
+                if (!actual || horas > Number(actual.horas || 0)) {
+                    porFecha.set(fechaTs, { fechaTs, formato, horas });
+                }
+            }
+
+            return Array.from(porFecha.values())
+                .sort((a, b) => Number(a.fechaTs) - Number(b.fechaTs))
+                .map((item) => {
+                    const colorHex = coloresFormato.get(item.formato) || '#60a5fa';
+                    return {
+                        fechaTs: Number(item.fechaTs),
+                        formato: item.formato,
+                        colorHex,
+                    };
+                });
+        },
+
+        construirBloquesMarcadoresFormatoTendencia(marcadores) {
+            const lista = Array.isArray(marcadores)
+                ? marcadores
+                    .filter((item) => Number.isFinite(Number(item?.fechaTs)) && String(item?.formato || '').trim())
+                    .sort((a, b) => Number(a.fechaTs) - Number(b.fechaTs))
+                : [];
+
+            if (lista.length === 0) return [];
+
+            const unDiaMs = 1000 * 60 * 60 * 24;
+            const bloques = [];
+            let bloqueActual = {
+                inicioTs: Number(lista[0].fechaTs),
+                finTs: Number(lista[0].fechaTs),
+                formato: lista[0].formato,
+                colorHex: lista[0].colorHex,
+            };
+
+            for (let i = 1; i < lista.length; i++) {
+                const item = lista[i];
+                const fechaTs = Number(item.fechaTs);
+                const continua = fechaTs === (Number(bloqueActual.finTs) + unDiaMs);
+                const mismoFormato = String(item.formato) === String(bloqueActual.formato);
+
+                if (continua && mismoFormato) {
+                    bloqueActual.finTs = fechaTs;
+                    continue;
+                }
+
+                bloques.push(bloqueActual);
+                bloqueActual = {
+                    inicioTs: fechaTs,
+                    finTs: fechaTs,
+                    formato: item.formato,
+                    colorHex: item.colorHex,
+                };
+            }
+
+            bloques.push(bloqueActual);
+            return bloques;
+        },
+
+        construirMapaColoresMarcadoresTendencia(formatos = []) {
+            const paleta = ['#facc15', '#ef4444', '#22c55e', '#0ea5e9', '#f97316', '#a855f7'];
+            const mapa = new Map();
+            const lista = Array.isArray(formatos) ? formatos : [];
+            lista.forEach((formato, indice) => {
+                mapa.set(formato, paleta[indice % paleta.length]);
+            });
+            return mapa;
+        },
+
+        construirGraficaTendenciaModalStackedAreaAmcharts(root, host, datos, opciones = {}) {
+            const tendencia = this.construirDatosTendenciaMesZoom(datos);
+            if (!Array.isArray(tendencia.series) || tendencia.series.length === 0 || !Array.isArray(tendencia.formatos) || tendencia.formatos.length === 0) {
+                return null;
+            }
+
+            const intervaloForzado = String(opciones?.intervaloForzado || '').trim().toLowerCase();
+            const modoEstatico = opciones?.modoEstatico === true;
+
+            const alturaEtiquetaFormato = 3.0;
+
+            root.setThemes([am5themes_Animated.new(root)]);
+
+            const chart = root.container.children.push(am5xy.XYChart.new(root, {
+                panX: !modoEstatico,
+                panY: false,
+                wheelX: modoEstatico ? 'none' : 'panX',
+                wheelY: modoEstatico ? 'none' : 'zoomX',
+                pinchZoomX: !modoEstatico,
+                wheelZoomPositionX: 0.5,
+            }));
+
+            const xAxis = chart.xAxes.push(am5xy.DateAxis.new(root, {
+                baseInterval: { timeUnit: 'day', count: 1 },
+                groupData: true,
+                groupCount: 80,
+                groupIntervals: [
+                    { timeUnit: 'day', count: 1 },
+                    { timeUnit: 'week', count: 1 },
+                    { timeUnit: 'month', count: 1 },
+                ],
+                renderer: am5xy.AxisRendererX.new(root, { minGridDistance: 70 }),
+                tooltip: am5.Tooltip.new(root, {}),
+            }));
+            xAxis.get('dateFormats')['day'] = 'dd/MM';
+            xAxis.get('dateFormats')['week'] = "'Sem' ww";
+            xAxis.get('dateFormats')['month'] = 'MMM yyyy';
+
+            const yAxis = chart.yAxes.push(am5xy.ValueAxis.new(root, {
+                min: 0,
+                strictMinMax: true,
+                extraMin: 0.03,
+                extraMax: 0.16,
+                renderer: am5xy.AxisRendererY.new(root, {}),
+            }));
+
+            const legendHost = chart.topAxesContainer.children.push(am5.Container.new(root, {
+                width: am5.percent(100),
+                layout: root.verticalLayout,
+                paddingBottom: 2,
+            }));
+
+            const legendGridLayout = am5.GridLayout.new(root, {
+                maxColumns: 4,
+                fixedWidthGrid: true,
+            });
+
+            const legend = legendHost.children.push(am5.Legend.new(root, {
+                centerX: am5.p50,
+                x: am5.p50,
+                width: am5.percent(100),
+                height: 44,
+                layout: legendGridLayout,
+                verticalScrollbar: am5.Scrollbar.new(root, { orientation: 'vertical' }),
+            }));
+            legend.valueLabels.template.set('forceHidden', true);
+            legend.markers.template.setAll({ width: 11, height: 11, centerY: am5.p50 });
+            legend.markerRectangles.template.setAll({
+                width: 11,
+                height: 11,
+                cornerRadiusTL: 1,
+                cornerRadiusTR: 1,
+                cornerRadiusBL: 1,
+                cornerRadiusBR: 1,
+                strokeOpacity: 1,
+            });
+            legend.markerRectangles.template.adapters.add('fill', (fill, target) => {
+                const serie = target?.dataItem?.dataContext;
+                if (serie && typeof serie.get === 'function') {
+                    return serie.get('fill') || serie.get('stroke') || fill;
+                }
+                return fill;
+            });
+            legend.markerRectangles.template.adapters.add('stroke', (stroke, target) => {
+                const serie = target?.dataItem?.dataContext;
+                if (serie && typeof serie.get === 'function') {
+                    return serie.get('stroke') || serie.get('fill') || stroke;
+                }
+                return stroke;
+            });
+            legend.labels.template.setAll({ fontSize: 11, fontWeight: '500' });
+
+            const coloresFormato = this.construirMapaColoresMarcadoresTendencia(tendencia.formatos);
+
+            const serieTotal = chart.series.push(am5xy.LineSeries.new(root, {
+                name: 'Tendencia general TM',
+                xAxis,
+                yAxis,
+                valueYField: 'totalCodigo',
+                valueXField: 'fechaTs',
+                valueYGrouped: 'sum',
+                tooltip: am5.Tooltip.new(root, {
+                    labelText: '[bold]{name}[/]\n{valueX.formatDate("dd/MM/yyyy")}\nHoras: {valueY.formatNumber("#,##0.00")} h',
+                }),
+            }));
+            serieTotal.strokes.template.setAll({
+                strokeWidth: 4,
+                stroke: am5.color(0xffd60a),
+                strokeOpacity: 1,
+            });
+            serieTotal.fills.template.setAll({
+                visible: true,
+                fillOpacity: 0.42,
+                fill: am5.color(0xffd60a),
+            });
+            serieTotal.data.setAll(tendencia.series);
+            const maxSerieTotal = tendencia.series.reduce(
+                (maximo, fila) => Math.max(maximo, Number(fila?.totalCodigo || 0)),
+                0
+            );
+            const acumuladoPorMes = new Map();
+            for (const fila of (Array.isArray(datos) ? datos : [])) {
+                const fechaTexto = String(fila?.FechaInicio ?? fila?.FechaFin ?? '').trim();
+                if (!fechaTexto) continue;
+
+                const fechaTs = Date.parse(`${fechaTexto}T00:00:00Z`);
+                if (!Number.isFinite(fechaTs)) continue;
+
+                const fecha = new Date(fechaTs);
+                const claveMes = `${fecha.getUTCFullYear()}-${String(fecha.getUTCMonth() + 1).padStart(2, '0')}`;
+                const horasValor = Number(fila?.TotalHoras ?? 0);
+                const horas = Number.isFinite(horasValor) ? horasValor : 0;
+                acumuladoPorMes.set(claveMes, Number(acumuladoPorMes.get(claveMes) || 0) + horas);
+            }
+            const maxAgrupadoMes = Array.from(acumuladoPorMes.values()).reduce(
+                (maximo, valor) => Math.max(maximo, Number(valor || 0)),
+                0
+            );
+            const maximoReferencia = Math.max(maxSerieTotal, maxAgrupadoMes);
+            const maximoEjeY = Math.max(alturaEtiquetaFormato + 0.6, maximoReferencia * 1.12);
+            yAxis.set('max', maximoEjeY);
+
+            const calcularMaximoVisibleAgrupado = (timeUnit, minTs, maxTs) => {
+                const filas = Array.isArray(datos) ? datos : [];
+                const acumulado = new Map();
+
+                const obtenerClaveSemanaIso = (fechaTs) => {
+                    const fechaIso = new Date(fechaTs);
+                    fechaIso.setUTCHours(0, 0, 0, 0);
+                    const diaSemana = fechaIso.getUTCDay() || 7;
+                    fechaIso.setUTCDate(fechaIso.getUTCDate() + 4 - diaSemana);
+                    const anioSemana = fechaIso.getUTCFullYear();
+                    const inicioAnio = new Date(Date.UTC(anioSemana, 0, 1));
+                    const semana = Math.ceil((((fechaIso - inicioAnio) / 86400000) + 1) / 7);
+                    return `${anioSemana}-W${String(semana).padStart(2, '0')}`;
+                };
+
+                for (const fila of filas) {
+                    const fechaTexto = String(fila?.FechaInicio ?? fila?.FechaFin ?? '').trim();
+                    if (!fechaTexto) continue;
+
+                    const fechaTs = Date.parse(`${fechaTexto}T00:00:00Z`);
+                    if (!Number.isFinite(fechaTs)) continue;
+                    if (Number.isFinite(minTs) && fechaTs < minTs) continue;
+                    if (Number.isFinite(maxTs) && fechaTs > maxTs) continue;
+
+                    const fecha = new Date(fechaTs);
+                    let clavePeriodo = '';
+                    if (timeUnit === 'day') {
+                        clavePeriodo = `${fecha.getUTCFullYear()}-${String(fecha.getUTCMonth() + 1).padStart(2, '0')}-${String(fecha.getUTCDate()).padStart(2, '0')}`;
+                    } else if (timeUnit === 'week') {
+                        clavePeriodo = obtenerClaveSemanaIso(fechaTs);
+                    } else {
+                        clavePeriodo = `${fecha.getUTCFullYear()}-${String(fecha.getUTCMonth() + 1).padStart(2, '0')}`;
+                    }
+
+                    const horasValor = Number(fila?.TotalHoras ?? 0);
+                    const horas = Number.isFinite(horasValor) ? horasValor : 0;
+                    acumulado.set(clavePeriodo, Number(acumulado.get(clavePeriodo) || 0) + horas);
+                }
+
+                return Array.from(acumulado.values()).reduce(
+                    (maximo, valor) => Math.max(maximo, Number(valor || 0)),
+                    0
+                );
+            };
+            serieTotal.set('layer', -10);
+            legend.data.unshift(serieTotal);
+
+            const marcadores = this.construirMarcadoresFormatoTendencia(datos, coloresFormato);
+            const bloquesMarcadores = this.construirBloquesMarcadoresFormatoTendencia(marcadores);
+            const marcadoresRango = [];
+            const unDiaMs = 1000 * 60 * 60 * 24;
+            for (const bloque of bloquesMarcadores) {
+                const colorColumna = (typeof bloque.colorHex === 'string' && bloque.colorHex.startsWith('#'))
+                    ? am5.color(bloque.colorHex)
+                    : am5.color(0xa16207);
+                const dataItem = xAxis.makeDataItem({
+                    value: Number(bloque.inicioTs),
+                    endValue: Number(bloque.finTs) + unDiaMs,
+                });
+                xAxis.createAxisRange(dataItem);
+
+                dataItem.get('grid').setAll({
+                    stroke: am5.color(0x000000),
+                    strokeOpacity: 1,
+                    strokeWidth: 2,
+                    visible: true,
+                });
+                dataItem.get('axisFill').setAll({
+                    visible: true,
+                    fill: colorColumna,
+                    fillOpacity: 0.34,
+                    stroke: am5.color(0x000000),
+                    strokeOpacity: 1,
+                    strokeWidth: 2,
+                    interactive: true,
+                    tooltipText: `Formato ${bloque.formato}`,
+                    tooltip: am5.Tooltip.new(root, {
+                        labelText: `Formato ${bloque.formato}`,
+                    }),
+                });
+                dataItem.get('label').setAll({
+                    forceHidden: true,
+                });
+
+                marcadoresRango.push({
+                    dataItem,
+                    formato: String(bloque.formato || ''),
+                });
+            }
+
+            const visibilidadFormato = new Map(
+                tendencia.formatos.map((formato) => [String(formato || ''), true])
+            );
+
+            const seriesFormatoControl = [];
+            for (const formato of tendencia.formatos) {
+                const formatoTexto = String(formato || '');
+                const colorHex = coloresFormato.get(formatoTexto) || '#60a5fa';
+                const color = (typeof colorHex === 'string' && colorHex.startsWith('#'))
+                    ? am5.color(colorHex)
+                    : am5.color(0x60a5fa);
+
+                const serieControl = chart.series.push(am5xy.LineSeries.new(root, {
+                    name: `Formato ${formatoTexto}`,
+                    xAxis,
+                    yAxis,
+                    valueYField: 'totalCodigo',
+                    valueXField: 'fechaTs',
+                }));
+
+                serieControl.strokes.template.setAll({
+                    stroke: color,
+                    strokeWidth: 3,
+                    strokeOpacity: 1,
+                });
+                serieControl.setAll({
+                    stroke: color,
+                    fill: color,
+                });
+                serieControl.fills.template.setAll({
+                    visible: false,
+                    fillOpacity: 0,
+                });
+
+                seriesFormatoControl.push({ formato: formatoTexto, serie: serieControl });
+                legend.data.push(serieControl);
+            }
+
+            const serieEtiquetasFormato = chart.series.push(am5xy.LineSeries.new(root, {
+                xAxis,
+                yAxis,
+                valueYField: 'yEtiqueta',
+                valueXField: 'fechaTs',
+                calculateAggregates: false,
+                groupDataDisabled: true,
+            }));
+            serieEtiquetasFormato.set('layer', 30);
+            serieEtiquetasFormato.strokes.template.setAll({
+                strokeOpacity: 0,
+                visible: false,
+            });
+            serieEtiquetasFormato.fills.template.setAll({
+                fillOpacity: 0,
+                visible: false,
+            });
+            serieEtiquetasFormato.bullets.push((_root, _series, dataItem) => {
+                const etiquetaTexto = String(dataItem?.dataContext?.textoEtiqueta || '');
+                const etiqueta = am5.Label.new(root, {
+                    text: etiquetaTexto,
+                    fill: am5.color(0x111827),
+                    fontSize: 10,
+                    fontWeight: '600',
+                    rotation: 90,
+                    centerX: am5.p50,
+                    centerY: am5.p50,
+                    oversizedBehavior: 'truncate',
+                    maxWidth: 130,
+                });
+                return am5.Bullet.new(root, {
+                    locationX: 0.5,
+                    locationY: 0.5,
+                    sprite: etiqueta,
+                });
+            });
+
+            const datosEtiquetasMarcador = bloquesMarcadores.map((bloque) => ({
+                fechaTs: Number(bloque.inicioTs) + ((Number(bloque.finTs) - Number(bloque.inicioTs) + unDiaMs) / 2),
+                yEtiqueta: alturaEtiquetaFormato,
+                textoEtiqueta: `Formato ${bloque.formato}`,
+                formato: String(bloque.formato || ''),
+            }));
+            serieEtiquetasFormato.data.setAll(datosEtiquetasMarcador);
+
+            const actualizarNivelZoom = () => {
+                const minSel = Number(xAxis.getPrivate('selectionMin'));
+                const maxSel = Number(xAxis.getPrivate('selectionMax'));
+                const minBase = Number(xAxis.getPrivate('min'));
+                const maxBase = Number(xAxis.getPrivate('max'));
+
+                const rangoVisible = Number.isFinite(minSel) && Number.isFinite(maxSel)
+                    ? Math.max(0, maxSel - minSel)
+                    : (Number.isFinite(minBase) && Number.isFinite(maxBase)
+                        ? Math.max(0, maxBase - minBase)
+                        : Number.POSITIVE_INFINITY);
+
+                const mesMs = 1000 * 60 * 60 * 24 * 120;
+                const semanaMs = 1000 * 60 * 60 * 24 * 45;
+
+                let intervaloActivo = { timeUnit: 'day', count: 1 };
+                if (intervaloForzado === 'month' || intervaloForzado === 'week' || intervaloForzado === 'day') {
+                    xAxis.set('groupInterval', { timeUnit: intervaloForzado, count: 1 });
+                    intervaloActivo = { timeUnit: intervaloForzado, count: 1 };
+                } else if (rangoVisible > mesMs) {
+                    xAxis.set('groupInterval', { timeUnit: 'month', count: 1 });
+                    intervaloActivo = { timeUnit: 'month', count: 1 };
+                } else if (rangoVisible > semanaMs) {
+                    xAxis.set('groupInterval', { timeUnit: 'week', count: 1 });
+                    intervaloActivo = { timeUnit: 'week', count: 1 };
+                } else {
+                    xAxis.set('groupInterval', { timeUnit: 'day', count: 1 });
+                    intervaloActivo = { timeUnit: 'day', count: 1 };
+                }
+
+                const minVisible = Number.isFinite(minSel) ? minSel : minBase;
+                const maxVisible = Number.isFinite(maxSel) ? maxSel : maxBase;
+                const maxVisibleAgrupado = calcularMaximoVisibleAgrupado(
+                    String(intervaloActivo.timeUnit || 'day'),
+                    minVisible,
+                    maxVisible
+                );
+                const maximoDinamico = Math.max(alturaEtiquetaFormato + 0.6, Number(maxVisibleAgrupado || 0) * 1.12);
+                yAxis.set('max', maximoDinamico);
+
+                const itemsEtiqueta = Array.isArray(serieEtiquetasFormato.dataItems)
+                    ? [...serieEtiquetasFormato.dataItems]
+                        .sort((a, b) => Number(a.get('valueX') || 0) - Number(b.get('valueX') || 0))
+                    : [];
+
+                for (const item of itemsEtiqueta) {
+                    const valueX = Number(item.get('valueX'));
+                    const formato = String(item?.dataContext?.formato || '');
+                    const formatoVisible = visibilidadFormato.get(formato) !== false;
+                    const bullet = Array.isArray(item.bullets)
+                        ? item.bullets[0]
+                        : (item.bullets && typeof item.bullets.getIndex === 'function'
+                            ? item.bullets.getIndex(0)
+                            : null);
+                    const etiqueta = bullet?.get('sprite');
+                    if (!etiqueta || !Number.isFinite(valueX)) continue;
+                    etiqueta.set('forceHidden', !formatoVisible);
+                }
+
+                for (const marcador of marcadoresRango) {
+                    const formatoVisible = visibilidadFormato.get(String(marcador.formato || '')) !== false;
+                    marcador.dataItem.get('axisFill').set('visible', formatoVisible);
+                    marcador.dataItem.get('grid').set('visible', formatoVisible);
+                }
+            };
+
+            for (const item of seriesFormatoControl) {
+                item.serie.on('visible', (visible) => {
+                    visibilidadFormato.set(item.formato, visible !== false);
+                    actualizarNivelZoom();
+                });
+            }
+
+            xAxis.onPrivate('selectionMin', actualizarNivelZoom);
+            xAxis.onPrivate('selectionMax', actualizarNivelZoom);
+            xAxis.events.on('startendchanged', actualizarNivelZoom);
+            actualizarNivelZoom();
+
+            this.ajustarLegendTendenciaResponsive(chart, legend, legendGridLayout, tendencia.formatos.length + 1);
+            if (!modoEstatico) {
+                chart.set('cursor', am5xy.XYCursor.new(root, { behavior: 'zoomX' }));
+                chart.set('scrollbarX', am5.Scrollbar.new(root, { orientation: 'horizontal' }));
+            }
+
+            return { root, chart, xAxis, yAxis, legend, hostEl: host };
+        },
+
+        construirGraficaTendenciaMesZoomAmcharts(root, host, datos) {
+            const tendenciaMes = this.construirDatosTendenciaMesZoom(datos);
+            if (tendenciaMes.series.length === 0) return null;
+
+            const codigo = this.obtenerCodigoSeleccionado().codigo || 'TM';
+
+            root.setThemes([am5themes_Animated.new(root)]);
+
+            const chart = root.container.children.push(am5xy.XYChart.new(root, {
+                panX: true,
+                panY: false,
+                wheelX: 'panX',
+                wheelY: 'zoomX',
+                pinchZoomX: true,
+                wheelZoomPositionX: 0.5,
+            }));
+
+            const xAxis = chart.xAxes.push(am5xy.DateAxis.new(root, {
+                baseInterval: { timeUnit: 'day', count: 1 },
+                groupData: true,
+                groupCount: 80,
+                groupIntervals: [
+                    { timeUnit: 'day', count: 1 },
+                    { timeUnit: 'week', count: 1 },
+                    { timeUnit: 'month', count: 1 },
+                ],
+                renderer: am5xy.AxisRendererX.new(root, { minGridDistance: 70 }),
+                tooltip: am5.Tooltip.new(root, {}),
+            }));
+            xAxis.get('dateFormats')['day'] = 'dd/MM';
+            xAxis.get('dateFormats')['week'] = "'Sem' ww";
+            xAxis.get('dateFormats')['month'] = 'MMM yyyy';
+
+            const yAxis = chart.yAxes.push(am5xy.ValueAxis.new(root, {
+                extraMin: 0.04,
+                extraMax: 0.1,
+                renderer: am5xy.AxisRendererY.new(root, {}),
+            }));
+
+            const legendHost = chart.topAxesContainer.children.push(am5.Container.new(root, {
+                width: am5.percent(100),
+                layout: root.verticalLayout,
+                paddingBottom: 2,
+            }));
+
+            const legendGridLayout = am5.GridLayout.new(root, {
+                maxColumns: 4,
+                fixedWidthGrid: true,
+            });
+
+            const legend = legendHost.children.push(am5.Legend.new(root, {
+                centerX: am5.p50,
+                x: am5.p50,
+                width: am5.percent(100),
+                height: 44,
+                layout: legendGridLayout,
+                verticalScrollbar: am5.Scrollbar.new(root, { orientation: 'vertical' }),
+            }));
+
+            legend.valueLabels.template.set('forceHidden', true);
+            legend.markers.template.setAll({ width: 6, height: 6, centerY: am5.p50 });
+            legend.labels.template.setAll({ fontSize: 11, fontWeight: '500' });
+
+            const totalSeries = chart.series.push(am5xy.ColumnSeries.new(root, {
+                name: `Codigo TM ${codigo}`,
+                xAxis,
+                yAxis,
+                valueYField: 'totalCodigo',
+                valueXField: 'fechaTs',
+                valueYGrouped: 'sum',
+                clustered: true,
+                tooltip: am5.Tooltip.new(root, {
+                    labelText: '[bold]{name}[/]\n{valueX.formatDate("dd/MM/yyyy")}\nHoras: {valueY.formatNumber("#,##0.00")} h',
+                }),
+            }));
+            totalSeries.columns.template.setAll({ width: am5.percent(72), strokeWidth: 1 });
+            totalSeries.setAll({ stroke: am5.color(0x2563eb), fill: am5.color(0x2563eb) });
+            totalSeries.data.setAll(tendenciaMes.series);
+
+            const seriesFormato = [];
+            for (const [indice, formato] of tendenciaMes.formatos.entries()) {
+                const colorHex = this.getColorFormatoPorIndice(indice);
+                const color = typeof colorHex === 'string' && colorHex.startsWith('#') ? am5.color(colorHex) : am5.color(0x16a34a);
+
+                const serie = chart.series.push(am5xy.ColumnSeries.new(root, {
+                    name: `Formato ${formato}`,
+                    xAxis,
+                    yAxis,
+                    valueYField: formato,
+                    valueXField: 'fechaTs',
+                    valueYGrouped: 'sum',
+                    clustered: true,
+                    tooltip: am5.Tooltip.new(root, {
+                        labelText: '[bold]{name}[/]\n{valueX.formatDate("dd/MM/yyyy")}\nHoras: {valueY.formatNumber("#,##0.00")} h',
+                    }),
+                }));
+
+                serie.columns.template.setAll({ width: am5.percent(46), strokeWidth: 1 });
+                serie.setAll({ stroke: color, fill: color, visible: false });
+                serie.data.setAll(tendenciaMes.series);
+                seriesFormato.push(serie);
+                legend.data.push(serie);
+            }
+
+            legend.data.unshift(totalSeries);
+
+            const umbralDetalleMs = 1000 * 60 * 60 * 24 * 30;
+            const aplicarModoDetalle = () => {
+                const minSel = Number(xAxis.getPrivate('selectionMin'));
+                const maxSel = Number(xAxis.getPrivate('selectionMax'));
+                const minBase = Number(xAxis.getPrivate('min'));
+                const maxBase = Number(xAxis.getPrivate('max'));
+
+                const rangoVisible = Number.isFinite(minSel) && Number.isFinite(maxSel)
+                    ? Math.max(0, maxSel - minSel)
+                    : (Number.isFinite(minBase) && Number.isFinite(maxBase) ? Math.max(0, maxBase - minBase) : Number.POSITIVE_INFINITY);
+
+                const mostrarDetalle = Number.isFinite(rangoVisible) && rangoVisible <= umbralDetalleMs;
+
+                for (const serie of seriesFormato) {
+                    serie.set('visible', mostrarDetalle);
+                }
+
+                totalSeries.columns.template.setAll({
+                    width: mostrarDetalle ? am5.percent(38) : am5.percent(72),
+                    fillOpacity: mostrarDetalle ? 0.65 : 1,
+                    strokeOpacity: 1,
+                });
+            };
+
+            xAxis.onPrivate('selectionMin', aplicarModoDetalle);
+            xAxis.onPrivate('selectionMax', aplicarModoDetalle);
+            xAxis.events.on('startendchanged', aplicarModoDetalle);
+            aplicarModoDetalle();
+
+            this.ajustarLegendTendenciaResponsive(chart, legend, legendGridLayout, tendenciaMes.formatos.length + 1);
+            chart.set('cursor', am5xy.XYCursor.new(root, { behavior: 'zoomX' }));
+            chart.set('scrollbarX', am5.Scrollbar.new(root, { orientation: 'horizontal' }));
+
+            return { root, chart, xAxis, yAxis, legend, hostEl: host };
+        },
+
+        construirGraficaTendenciaAgrupadaAmcharts(root, host, datos, periodo) {
+            if (periodo === 'mes') {
+                return this.construirGraficaTendenciaMesZoomAmcharts(root, host, datos);
+            }
+
+            const tendenciaNormalizada = this.agruparTendenciaPorPeriodoYFormato(datos, periodo);
+            if (tendenciaNormalizada.series.length === 0 || tendenciaNormalizada.formatos.length === 0) return null;
+
+            root.setThemes([am5themes_Animated.new(root)]);
+
+            const chart = root.container.children.push(am5xy.XYChart.new(root, {
+                panX: true,
+                panY: false,
+                wheelX: 'panX',
+                wheelY: 'zoomX',
+                pinchZoomX: true,
+                wheelZoomPositionX: 0.5,
+            }));
+
+            const xAxis = chart.xAxes.push(am5xy.DateAxis.new(root, {
+                baseInterval: { timeUnit: 'day', count: 1 },
+                groupData: false,
+                renderer: am5xy.AxisRendererX.new(root, { minGridDistance: 70 }),
+                tooltip: am5.Tooltip.new(root, {}),
+            }));
+            xAxis.get('dateFormats')['day'] = 'dd/MM';
+            xAxis.get('dateFormats')['week'] = "'Sem' ww";
+            xAxis.get('dateFormats')['month'] = 'MMM yyyy';
+
+            const yAxis = chart.yAxes.push(am5xy.ValueAxis.new(root, {
+                extraMin: 0.04,
+                extraMax: 0.1,
+                renderer: am5xy.AxisRendererY.new(root, {}),
+            }));
+
+            const legendHost = chart.topAxesContainer.children.push(am5.Container.new(root, {
+                width: am5.percent(100),
+                layout: root.verticalLayout,
+                paddingBottom: 2,
+            }));
+
+            const legendGridLayout = am5.GridLayout.new(root, {
+                maxColumns: 4,
+                fixedWidthGrid: true,
+            });
+
+            const legend = legendHost.children.push(am5.Legend.new(root, {
+                centerX: am5.p50,
+                x: am5.p50,
+                width: am5.percent(100),
+                height: 44,
+                layout: legendGridLayout,
+                verticalScrollbar: am5.Scrollbar.new(root, { orientation: 'vertical' }),
+            }));
+
+            legend.valueLabels.template.set('forceHidden', true);
+            legend.markers.template.setAll({ width: 6, height: 6, centerY: am5.p50 });
+            legend.labels.template.setAll({ fontSize: 11, fontWeight: '500' });
+
+            for (const [indice, formato] of tendenciaNormalizada.formatos.entries()) {
+                const colorHex = this.getColorFormatoPorIndice(indice);
+                const color = typeof colorHex === 'string' && colorHex.startsWith('#') ? am5.color(colorHex) : am5.color(0x2563eb);
+
+                const dataFormato = tendenciaNormalizada.series.map((fila) => ({
+                    fechaTs: Number(fila.fechaTs),
+                    valor: Number(fila[formato] || 0),
+                    totalPeriodo: Number(fila.totalHorasPeriodo || 0),
+                    participacion: Number(fila.totalHorasPeriodo || 0) > 0
+                        ? (Number(fila[formato] || 0) / Number(fila.totalHorasPeriodo || 0)) * 100
+                        : 0,
+                })).filter((fila) => Number.isFinite(fila.fechaTs) && fila.fechaTs > 0);
+
+                const series = chart.series.push(am5xy.ColumnSeries.new(root, {
+                    name: `Formato ${formato}`,
+                    xAxis,
+                    yAxis,
+                    valueYField: 'valor',
+                    valueXField: 'fechaTs',
+                    valueYGrouped: 'sum',
+                    stacked: true,
+                    tooltip: am5.Tooltip.new(root, {
+                        labelText: '[bold]{name}[/]\n{valueX.formatDate("dd/MM/yyyy")}\nHoras: {valueY.formatNumber("#,##0.00")} h\nParticipacion: {participacion.formatNumber("#,##0.0")}%\nTotal periodo: {totalPeriodo.formatNumber("#,##0.00")} h',
+                    }),
+                }));
+
+                series.columns.template.setAll({ width: am5.percent(92), strokeWidth: 1 });
+                series.setAll({ stroke: color, fill: color });
+                series.data.setAll(dataFormato);
+                legend.data.push(series);
+            }
+
+            this.ajustarLegendTendenciaResponsive(chart, legend, legendGridLayout, tendenciaNormalizada.formatos.length);
+            chart.set('cursor', am5xy.XYCursor.new(root, { behavior: 'zoomX' }));
+            chart.set('scrollbarX', am5.Scrollbar.new(root, { orientation: 'horizontal' }));
+
+            return { root, chart, xAxis, yAxis, legend, hostEl: host };
+        },
+
+        async renderizarTendenciaAgrupadaOffscreen(datos, periodo, mime, calidad) {
+            const host = document.createElement('div');
+            host.style.position = 'fixed';
+            host.style.left = '-10000px';
+            host.style.top = '0';
+            host.style.width = '1400px';
+            host.style.height = '620px';
+            document.body.appendChild(host);
+
+            let root = null;
+            let exporting = null;
+
+            try {
+                root = am5.Root.new(host);
+                const intervaloForzado = periodo === 'mes'
+                    ? 'month'
+                    : (periodo === 'semana' ? 'week' : 'day');
+                const refs = this.construirGraficaTendenciaModalStackedAreaAmcharts(root, host, datos, {
+                    intervaloForzado,
+                    modoEstatico: true,
+                });
+                if (!refs) return '';
+
+                exporting = am5plugins_exporting.Exporting.new(root, {
+                    filePrefix: `grafico_tendencia_${periodo}_pdf`,
+                    pngOptions: { quality: 1 },
+                });
+
+                await new Promise(requestAnimationFrame);
+                await new Promise(requestAnimationFrame);
+                return await this.obtenerDataUriDesdeExporting(exporting, host, 'png');
+            } finally {
+                if (exporting && typeof exporting.dispose === 'function') exporting.dispose();
+                if (root && typeof root.dispose === 'function') root.dispose();
+                host.remove();
+            }
+        },
+
+        async renderizarTendenciaTotalAmchartsOffscreen(datos, _mime, _calidad) {
+            const tendenciaTotal = this.normalizarDatosTendenciaTotal(datos);
+            if (!Array.isArray(tendenciaTotal.series) || tendenciaTotal.series.length === 0) return '';
+
+            const host = document.createElement('div');
+            host.style.position = 'fixed';
+            host.style.left = '-10000px';
+            host.style.top = '0';
+            host.style.width = '1400px';
+            host.style.height = '620px';
+            document.body.appendChild(host);
+
+            let root = null;
+            let exporting = null;
+
+            try {
+                root = am5.Root.new(host);
+                root.setThemes([am5themes_Animated.new(root)]);
+
+                const chart = root.container.children.push(am5xy.XYChart.new(root, {
+                    panX: true,
+                    panY: false,
+                    wheelX: 'panX',
+                    wheelY: 'zoomX',
+                    pinchZoomX: true,
+                    wheelZoomPositionX: 0.5,
+                }));
+
+                const xAxis = chart.xAxes.push(am5xy.DateAxis.new(root, {
+                    baseInterval: { timeUnit: 'day', count: 1 },
+                    groupData: true,
+                    groupCount: 80,
+                    groupIntervals: [
+                        { timeUnit: 'day', count: 1 },
+                        { timeUnit: 'week', count: 1 },
+                        { timeUnit: 'month', count: 1 },
+                    ],
+                    renderer: am5xy.AxisRendererX.new(root, { minGridDistance: 70 }),
+                    tooltip: am5.Tooltip.new(root, {}),
+                }));
+                xAxis.get('dateFormats')['day'] = 'dd/MM';
+                xAxis.get('dateFormats')['week'] = "'Sem' ww";
+                xAxis.get('dateFormats')['month'] = 'MMM yyyy';
+
+                const yAxis = chart.yAxes.push(am5xy.ValueAxis.new(root, {
+                    extraMin: 0.04,
+                    extraMax: 0.1,
+                    renderer: am5xy.AxisRendererY.new(root, {}),
+                }));
+
+                const serieTotal = chart.series.push(am5xy.LineSeries.new(root, {
+                    name: 'total TM',
+                    xAxis,
+                    yAxis,
+                    valueYField: 'totalHoras',
+                    valueXField: 'fechaTs',
+                    valueYGrouped: 'sum',
+                    tooltip: am5.Tooltip.new(root, {
+                        labelText: '[bold]Total TM[/]\n{valueX.formatDate("dd/MM/yyyy")}\nHoras: {valueY.formatNumber("#,##0.00")} h',
+                    }),
+                }));
+
+                serieTotal.strokes.template.setAll({
+                    strokeWidth: 3,
+                    strokeOpacity: 1,
+                });
+                serieTotal.fills.template.setAll({
+                    visible: false,
+                    fillOpacity: 0,
+                });
+                serieTotal.setAll({
+                    stroke: am5.color(0x0f766e),
+                    fill: am5.color(0x0f766e),
+                });
+
+                serieTotal.data.setAll(tendenciaTotal.series);
+                chart.set('cursor', am5xy.XYCursor.new(root, { behavior: 'zoomX' }));
+                chart.set('scrollbarX', am5.Scrollbar.new(root, { orientation: 'horizontal' }));
+
+                exporting = am5plugins_exporting.Exporting.new(root, {
+                    filePrefix: 'grafico_tendencia_total_pdf',
+                    pngOptions: { quality: 1 },
+                });
+
+                await new Promise(requestAnimationFrame);
+                await new Promise(requestAnimationFrame);
+                return await this.obtenerDataUriDesdeExporting(exporting, host, 'png');
+            } finally {
+                if (exporting && typeof exporting.dispose === 'function') exporting.dispose();
+                if (root && typeof root.dispose === 'function') root.dispose();
+                host.remove();
+            }
+        },
+
+        async renderizarTendenciaFormatoAmchartsOffscreen(datos, _mime, _calidad) {
+            const tendenciaNormalizada = this.normalizarDatosTendenciaPorFormato(datos);
+            if (tendenciaNormalizada.series.length === 0 || tendenciaNormalizada.formatos.length === 0) return '';
+
+            const host = document.createElement('div');
+            host.style.position = 'fixed';
+            host.style.left = '-10000px';
+            host.style.top = '0';
+            host.style.width = '1400px';
+            host.style.height = '620px';
+            document.body.appendChild(host);
+
+            let root = null;
+            let exporting = null;
+
+            try {
+                root = am5.Root.new(host);
+                root.setThemes([am5themes_Animated.new(root)]);
+
+                const chart = root.container.children.push(am5xy.XYChart.new(root, {
+                    panX: true,
+                    panY: false,
+                    wheelX: 'panX',
+                    wheelY: 'zoomX',
+                    pinchZoomX: true,
+                    wheelZoomPositionX: 0.5,
+                }));
+
+                const xAxis = chart.xAxes.push(am5xy.DateAxis.new(root, {
+                    baseInterval: { timeUnit: 'day', count: 1 },
+                    groupData: true,
+                    groupCount: 80,
+                    groupIntervals: [
+                        { timeUnit: 'day', count: 1 },
+                        { timeUnit: 'week', count: 1 },
+                        { timeUnit: 'month', count: 1 },
+                    ],
+                    renderer: am5xy.AxisRendererX.new(root, { minGridDistance: 70 }),
+                    tooltip: am5.Tooltip.new(root, {}),
+                }));
+                xAxis.get('dateFormats')['day'] = 'dd/MM';
+                xAxis.get('dateFormats')['week'] = "'Sem' ww";
+                xAxis.get('dateFormats')['month'] = 'MMM yyyy';
+
+                const yAxis = chart.yAxes.push(am5xy.ValueAxis.new(root, {
+                    extraMin: 0.04,
+                    extraMax: 0.1,
+                    renderer: am5xy.AxisRendererY.new(root, {}),
+                }));
+
+                const legendHost = chart.topAxesContainer.children.push(am5.Container.new(root, {
+                    width: am5.percent(100),
+                    layout: root.verticalLayout,
+                    paddingBottom: 2,
+                }));
+
+                const legendGridLayout = am5.GridLayout.new(root, {
+                    maxColumns: 4,
+                    fixedWidthGrid: true,
+                });
+
+                const legend = legendHost.children.push(am5.Legend.new(root, {
+                    centerX: am5.p50,
+                    x: am5.p50,
+                    width: am5.percent(100),
+                    height: 44,
+                    layout: legendGridLayout,
+                    verticalScrollbar: am5.Scrollbar.new(root, {
+                        orientation: 'vertical',
+                    }),
+                }));
+
+                legend.valueLabels.template.set('forceHidden', true);
+                legend.markers.template.setAll({ width: 6, height: 6, centerY: am5.p50 });
+                legend.labels.template.setAll({ fontSize: 11, fontWeight: '500' });
+
+                for (const [indice, formato] of tendenciaNormalizada.formatos.entries()) {
+                    const colorHex = this.getColorFormatoPorIndice(indice);
+
+                    const dataFormato = tendenciaNormalizada.series.map((fila) => ({
+                        fechaTs: Number(fila.fechaTs),
+                        valor: Number(fila[formato] || 0),
+                        totalPeriodo: Number(fila.totalHorasPeriodo || 0),
+                        participacion: Number(fila.totalHorasPeriodo || 0) > 0
+                            ? (Number(fila[formato] || 0) / Number(fila.totalHorasPeriodo || 0)) * 100
+                            : 0,
+                    })).filter((fila) => Number.isFinite(fila.fechaTs) && fila.fechaTs > 0);
+
+                    const series = chart.series.push(am5xy.ColumnSeries.new(root, {
+                        name: `Formato ${formato}`,
+                        xAxis,
+                        yAxis,
+                        valueYField: 'valor',
+                        valueXField: 'fechaTs',
+                        valueYGrouped: 'sum',
+                        stacked: true,
+                        tooltip: am5.Tooltip.new(root, {
+                            labelText: '[bold]{name}[/]\n{valueX.formatDate("dd/MM/yyyy")}\nHoras: {valueY.formatNumber("#,##0.00")} h\nParticipacion: {participacion.formatNumber("#,##0.0")}%\nTotal periodo: {totalPeriodo.formatNumber("#,##0.00")} h',
+                        }),
+                    }));
+
+                    series.columns.template.setAll({ width: am5.percent(92), strokeWidth: 1 });
+
+                    if (typeof colorHex === 'string' && colorHex.startsWith('#')) {
+                        const c = am5.color(colorHex);
+                        series.setAll({ stroke: c, fill: c });
+                    }
+
+                    series.data.setAll(dataFormato);
+                    legend.data.push(series);
+                }
+
+                this.ajustarLegendTendenciaResponsive(chart, legend, legendGridLayout, tendenciaNormalizada.formatos.length);
+                chart.set('cursor', am5xy.XYCursor.new(root, { behavior: 'zoomX' }));
+                chart.set('scrollbarX', am5.Scrollbar.new(root, { orientation: 'horizontal' }));
+
+                exporting = am5plugins_exporting.Exporting.new(root, {
+                    filePrefix: 'grafico_tendencia_formato_pdf',
+                    pngOptions: { quality: 1 },
+                });
+
+                await new Promise(requestAnimationFrame);
+                await new Promise(requestAnimationFrame);
+                return await this.obtenerDataUriDesdeExporting(exporting, host, 'png');
+            } finally {
+                if (exporting && typeof exporting.dispose === 'function') exporting.dispose();
+                if (root && typeof root.dispose === 'function') root.dispose();
+                host.remove();
+            }
+        },
+
+        async blobADataUri(blob) {
+            if (!(blob instanceof Blob)) return '';
+            return await new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+                reader.onerror = () => resolve('');
+                reader.readAsDataURL(blob);
+            });
+        },
+
+        async obtenerDataUriDesdeExporting(exporting, hostEl = null, formato = 'png') {
+            const tipo = formato === 'jpg' ? 'jpeg' : formato;
+
+            if (exporting && typeof exporting.getImage === 'function') {
+                try {
+                    const dataUri = await exporting.getImage(formato);
+                    if (typeof dataUri === 'string' && dataUri.startsWith('data:image/')) {
+                        return dataUri;
+                    }
+                } catch (err) {
+                    console.warn('getImage no disponible en Exporting, usando fallback:', err);
+                }
+            }
+
+            if (exporting && typeof exporting.export === 'function') {
+                try {
+                    const resultado = await exporting.export(formato);
+                    if (typeof resultado === 'string' && resultado.startsWith('data:image/')) {
+                        return resultado;
+                    }
+                    if (resultado instanceof Blob) {
+                        const dataUri = await this.blobADataUri(resultado);
+                        if (dataUri) return dataUri;
+                    }
+                    if (resultado && resultado.blob instanceof Blob) {
+                        const dataUri = await this.blobADataUri(resultado.blob);
+                        if (dataUri) return dataUri;
+                    }
+                    if (resultado && typeof resultado.data === 'string' && resultado.data.startsWith('data:image/')) {
+                        return resultado.data;
+                    }
+                } catch (err) {
+                    console.warn('export tampoco devolvio imagen util, usando canvas fallback:', err);
+                }
+            }
+
+            const canvas = hostEl instanceof Element ? hostEl.querySelector('canvas') : null;
+            if (canvas && typeof canvas.toDataURL === 'function') {
+                try {
+                    return canvas.toDataURL(`image/${tipo}`);
+                } catch (_err) {
+                    return canvas.toDataURL('image/png');
+                }
+            }
+
+            return '';
+        },
+
+        normalizarDatosTendenciaTotal(datos) {
+            const normalizado = this.normalizarDatosTendenciaPorFormato(datos);
+            const series = normalizado.series
+                .map((fila) => ({
+                    fechaTs: Number(fila.fechaTs),
+                    totalHoras: Number(fila.totalHorasPeriodo || 0),
+                }))
+                .filter((fila) => Number.isFinite(fila.fechaTs) && fila.fechaTs > 0)
+                .sort((a, b) => a.fechaTs - b.fechaTs);
+
+            return { series };
+        },
+
+        normalizarDatosTendenciaPorFormato(datos) {
+            const filas = Array.isArray(datos) ? datos : [];
+            const formatosSet = new Set();
+            const periodosMap = new Map();
+
+            const obtenerTimestampUtc = (fechaTexto) => {
+                const fecha = String(fechaTexto || '').trim();
+                const partes = fecha.split('-').map((v) => Number(v));
+                if (partes.length !== 3 || partes.some((v) => !Number.isFinite(v))) {
+                    return Number.NaN;
+                }
+                const [anio, mes, dia] = partes;
+                return Date.UTC(anio, mes - 1, dia, 0, 0, 0, 0);
+            };
+
+            for (const fila of filas) {
+                const formatoBruto = String(fila?.Formato ?? '').trim();
+                const formato = formatoBruto || 'SIN_FORMATO';
+                const clavePeriodo = String(fila?.ClavePeriodo ?? '').trim();
+                const etiquetaPeriodoBruta = String(fila?.EtiquetaPeriodo ?? '').trim();
+                const etiquetaPeriodo = etiquetaPeriodoBruta || clavePeriodo;
+                const fechaInicio = String(fila?.FechaInicio ?? '').trim();
+                const totalHoras = Number(fila?.TotalHoras ?? 0);
+
+                formatosSet.add(formato);
+
+                if (!periodosMap.has(clavePeriodo)) {
+                    const fechaTs = obtenerTimestampUtc(fechaInicio);
+                    periodosMap.set(clavePeriodo, {
+                        clavePeriodo,
+                        periodo: etiquetaPeriodo,
+                        FechaInicio: fechaInicio,
+                        fechaTs: Number.isFinite(fechaTs) ? fechaTs : null,
+                        totalHorasPeriodo: 0,
+                        _sortKey: fechaInicio || clavePeriodo,
+                    });
+                }
+
+                const filaPeriodo = periodosMap.get(clavePeriodo);
+                const horas = Number.isFinite(totalHoras) ? totalHoras : 0;
+                filaPeriodo[formato] = Number(filaPeriodo[formato] || 0) + horas;
+                filaPeriodo.totalHorasPeriodo = Number(filaPeriodo.totalHorasPeriodo || 0) + horas;
+            }
+
+            const formatos = Array.from(formatosSet).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+
+            const series = Array.from(periodosMap.values())
+                .sort((a, b) => String(a._sortKey).localeCompare(String(b._sortKey)))
+                .map((item) => {
+                    const limpio = { ...item };
+                    delete limpio._sortKey;
+                    for (const formato of formatos) {
+                        limpio[formato] = Number(limpio[formato] || 0);
+                    }
+                    return limpio;
+                });
+
+            return { series, formatos };
         },
 
         async renderizarUptimeVsDowntimeOffscreen(datos, mime, calidad) {
@@ -962,21 +2857,91 @@ function dashboard() {
             }
             const uptimePorMes = meses.map((m, i) => (new Date(anioActual, m.mes, 0).getDate() * 24) - downtimePorMes[i]);
             const codigoSel = codigoActual.codigo;
-            const datasets = [
-                { label: 'Uptime', data: uptimePorMes, stack: 'tiempo', backgroundColor: 'rgba(34,197,94,0.75)' },
-                ...(codigoSel ? [{ label: `TM ${codigoSel}`, data: porCodigo.get(codigoSel) || [], stack: 'tiempo', backgroundColor: '#f97316' }] : []),
-                { label: 'Otros TM', data: meses.map((_, i) => codigos.filter(c => c !== codigoSel).reduce((s, c) => s + (porCodigo.get(c)[i] || 0), 0)), stack: 'tiempo', backgroundColor: 'rgba(107, 114, 128, 0.72)' },
-            ];
-            const canvas = this.crearCanvasOffscreen();
-            const chart = new Chart(canvas.getContext('2d'), {
-                type: 'bar',
-                data: { labels: meses.map(m => m.nombreMes), datasets },
-                options: { responsive: false, animation: false,
-                    scales: { x: { stacked: true, title: { display: true, text: 'Mes' } }, y: { stacked: true, beginAtZero: true, title: { display: true, text: 'Horas por mes' } } } },
+            const seleccionadoPorMes = codigoSel
+                ? porCodigo.get(codigoSel) || new Array(meses.length).fill(0)
+                : new Array(meses.length).fill(0);
+            const restoPorMes = meses.map((_, indice) => {
+                let suma = 0;
+                for (const codigo of codigos) {
+                    if (codigo === codigoSel) continue;
+                    suma += porCodigo.get(codigo)[indice] || 0;
+                }
+                return suma;
             });
-            const img = canvas.toDataURL(mime, calidad);
-            chart.destroy();
-            return img;
+
+            const host = document.createElement('div');
+            host.style.position = 'fixed';
+            host.style.left = '-10000px';
+            host.style.top = '0';
+            host.style.width = '1200px';
+            host.style.height = '620px';
+            document.body.appendChild(host);
+
+            let root = null;
+            let exporting = null;
+            try {
+                root = am5.Root.new(host);
+                root.setThemes([am5themes_Animated.new(root)]);
+
+                const chart = root.container.children.push(am5xy.XYChart.new(root, {
+                    panX: false,
+                    panY: false,
+                    wheelX: 'none',
+                    wheelY: 'none',
+                }));
+
+                const xAxis = chart.xAxes.push(am5xy.CategoryAxis.new(root, {
+                    categoryField: 'mes',
+                    renderer: am5xy.AxisRendererX.new(root, { minGridDistance: 40 }),
+                }));
+                const yAxis = chart.yAxes.push(am5xy.ValueAxis.new(root, {
+                    min: 0,
+                    renderer: am5xy.AxisRendererY.new(root, {}),
+                }));
+
+                const crearSerie = (name, field, colorHex) => {
+                    const color = am5.color(colorHex);
+                    const serie = chart.series.push(am5xy.ColumnSeries.new(root, {
+                        name,
+                        xAxis,
+                        yAxis,
+                        stacked: true,
+                        valueYField: field,
+                        categoryXField: 'mes',
+                    }));
+                    serie.columns.template.setAll({ fill: color, stroke: color, width: am5.percent(88) });
+                    return serie;
+                };
+
+                const data = meses.map((m, indice) => ({
+                    mes: m.nombreMes,
+                    uptime: Number(uptimePorMes[indice] || 0),
+                    tmSeleccionado: Number(seleccionadoPorMes[indice] || 0),
+                    otrosTm: Number(restoPorMes[indice] || 0),
+                }));
+
+                const serieUptime = crearSerie('Uptime', 'uptime', '#22c55e');
+                const serieTm = codigoSel ? crearSerie(`TM ${codigoSel}`, 'tmSeleccionado', '#f97316') : null;
+                const serieOtros = crearSerie('Otros TM', 'otrosTm', '#6b7280');
+
+                xAxis.data.setAll(data);
+                serieUptime.data.setAll(data);
+                if (serieTm) serieTm.data.setAll(data);
+                serieOtros.data.setAll(data);
+
+                exporting = am5plugins_exporting.Exporting.new(root, {
+                    filePrefix: 'uptime_vs_downtime_pdf',
+                    pngOptions: { quality: 1 },
+                });
+
+                await new Promise(requestAnimationFrame);
+                await new Promise(requestAnimationFrame);
+                return await this.obtenerDataUriDesdeExporting(exporting, host, 'png');
+            } finally {
+                if (exporting && typeof exporting.dispose === 'function') exporting.dispose();
+                if (root && typeof root.dispose === 'function') root.dispose();
+                host.remove();
+            }
         },
 
         async cargarGraficasParaReporte(opcionesPdf) {
@@ -984,7 +2949,9 @@ function dashboard() {
             if (!incluirGraficas) return;
 
             const mime = this.normalizarMimeImagenPdf(opcionesPdf.mimeImagen);
-            const calidad = this.normalizarCalidadImagenPdf(opcionesPdf.calidadImagen);
+            const calidad = this.normalizarCalidadImagenPdf();
+            this._datosRiesgoExportacion = [];
+            this._filasTendenciaExportacion = [];
 
             // Lee los filtros del modal, no del dashboard principal
             const modal = this.modalExportarReporte;
@@ -994,6 +2961,7 @@ function dashboard() {
             const pesoEventos = Number((1 - pesoHoras).toFixed(2));
             const fPond  = modal.secciones?.ponderacion?.filtros  || {};
             const fRiesg = modal.secciones?.riesgo?.filtros       || {};
+            const fTend = modal.secciones?.tendencia?.filtros || {};
             const fEstad = modal.secciones?.estadisticas?.filtros || {};
 
             const plantaPond  = fPond.planta      || '';
@@ -1002,6 +2970,13 @@ function dashboard() {
             const plantaRiesg = fRiesg.planta     || '';
             const equipoRiesg = fRiesg.equipo     || '';
             const progRiesg   = fRiesg.programado || '';
+            const plantaTend  = fTend.planta      || '';
+            const equipoTend  = fTend.equipo      || '';
+            const progTend    = fTend.programado  || '';
+            const codigosTendencia = Array.isArray(fTend.codigos) && fTend.codigos.length > 0
+                ? fTend.codigos.map(codigo => String(codigo).trim()).filter(Boolean)
+                : [];
+            const codigoTendencia = codigosTendencia[0] || String(fTend.codigo || '').trim();
             const plantaEstad = fEstad.planta     || '';
             const equipoEstad = fEstad.equipo     || '';
             const progEstad   = fEstad.programado || '';
@@ -1011,13 +2986,13 @@ function dashboard() {
 
             const tieneFechas      = Boolean(fechaIni && fechaFin);
             const tienePlantaRiesg = Boolean(plantaRiesg && equipoRiesg);
+            const tienePlantaTend  = Boolean(plantaTend && equipoTend && codigoTendencia);
             const tienePlantaEstad = Boolean(plantaEstad && equipoEstad);
 
             // Ponderacion
             if (tieneFechas) {
                 const params = new URLSearchParams({ fechaIni, fechaFin, pesoHoras, pesoEventos });
                 if (plantaPond)  params.set('planta',     plantaPond);
-                if (equipoPond)  params.set('equipo',     equipoPond);
                 if (progPond)    params.set('programado', progPond);
                 const res = await fetch(`api/ponderacion.php?${params}`);
                 if (res.ok) {
@@ -1035,46 +3010,48 @@ function dashboard() {
                 const res = await fetch(`api/riesgo.php?${params}`);
                 if (res.ok) {
                     const datos = await res.json();
+                    this._datosRiesgoExportacion = Array.isArray(datos) ? datos : [];
                     this._imgRiesgoOffscreen = await this.renderizarRiesgoOffscreen(datos, mime, calidad);
                 }
             }
 
-            // Tendencia, Uptime vs Downtime y Estadisticas
+            // Tendencia
+            if (tieneFechas && tienePlantaTend && codigoTendencia) {
+                const paramsTendencia = new URLSearchParams({ fechaIni, fechaFin, periodo: 'dia' });
+                paramsTendencia.set('codigo', codigoTendencia);
+                if (plantaTend) paramsTendencia.set('planta', plantaTend);
+                if (equipoTend) paramsTendencia.set('equipo', equipoTend);
+                if (progTend) paramsTendencia.set('programado', progTend);
+
+                const resTendencia = await fetch(`api/tendencia.php?${paramsTendencia}`);
+                if (resTendencia.ok) {
+                    const datos = await resTendencia.json();
+                    this._filasTendenciaExportacion = this.construirFilasTablaTendenciaPdf(datos, codigoTendencia);
+                    this._imgTendenciaMesOffscreen = await this.renderizarTendenciaAgrupadaOffscreen(datos, 'mes', mime, calidad);
+                    this._imgTendenciaSemanaOffscreen = await this.renderizarTendenciaAgrupadaOffscreen(datos, 'semana', mime, calidad);
+                    this._imgTendenciaDiaOffscreen = await this.renderizarTendenciaAgrupadaOffscreen(datos, 'dia', mime, calidad);
+                } else {
+                    this._filasTendenciaExportacion = [];
+                    this._imgTendenciaMesOffscreen = '';
+                    this._imgTendenciaSemanaOffscreen = '';
+                    this._imgTendenciaDiaOffscreen = '';
+                }
+            }
+
+            // Uptime vs Downtime y Estadísticas
             if (tieneFechas && tienePlantaEstad && codigosEstad) {
                 const paramsBase = new URLSearchParams({ fechaIni, fechaFin });
                 paramsBase.set('codigo', codigosEstad);
-                if (plantaEstad) paramsBase.set('planta',     plantaEstad);
-                if (equipoEstad) paramsBase.set('equipo',     equipoEstad);
-                if (progEstad)   paramsBase.set('programado', progEstad);
+                if (plantaEstad) paramsBase.set('planta', plantaEstad);
+                if (equipoEstad) paramsBase.set('equipo', equipoEstad);
+                if (progEstad) paramsBase.set('programado', progEstad);
 
-                const paramsTendMes = new URLSearchParams(paramsBase);
-                paramsTendMes.set('periodo', 'mes');
-                const paramsTendSemana = new URLSearchParams(paramsBase);
-                paramsTendSemana.set('periodo', 'semana');
-                const paramsTendDia = new URLSearchParams(paramsBase);
-                paramsTendDia.set('periodo', 'dia');
-
-                const [resTendMes, resTendSemana, resTendDia, resUvD, resDt, resUt] = await Promise.all([
-                    fetch(`api/tendencia.php?${paramsTendMes}`),
-                    fetch(`api/tendencia.php?${paramsTendSemana}`),
-                    fetch(`api/tendencia.php?${paramsTendDia}`),
+                const [resUvD, resDt, resUt] = await Promise.all([
                     fetch(`api/uptime_vs_downtime.php?${paramsBase}`),
                     fetch(`api/estadisticas_downtime.php?${paramsBase}`),
                     fetch(`api/estadisticas_uptime.php?${paramsBase}`),
                 ]);
 
-                if (resTendMes.ok) {
-                    const datos = await resTendMes.json();
-                    this._imgTendenciaMesOffscreen = await this.renderizarTendenciaOffscreen(datos, mime, calidad);
-                }
-                if (resTendSemana.ok) {
-                    const datos = await resTendSemana.json();
-                    this._imgTendenciaSemanaOffscreen = await this.renderizarTendenciaOffscreen(datos, mime, calidad);
-                }
-                if (resTendDia.ok) {
-                    const datos = await resTendDia.json();
-                    this._imgTendenciaDiaOffscreen = await this.renderizarTendenciaOffscreen(datos, mime, calidad);
-                }
                 if (resUvD.ok) {
                     const datos = await resUvD.json();
                     this._imgUptimeVsDowntimeOffscreen = await this.renderizarUptimeVsDowntimeOffscreen(datos, mime, calidad);
@@ -1096,7 +3073,6 @@ function dashboard() {
 
             const opcionesPdf = {
                 incluirGraficas: this.modalExportarReporte.opcionesPdf?.incluirGraficas !== false,
-                calidadImagen: this.normalizarCalidadImagenPdf(this.modalExportarReporte.opcionesPdf?.calidadImagen),
                 mimeImagen: this.normalizarMimeImagenPdf(this.modalExportarReporte.opcionesPdf?.mimeImagen),
             };
 
@@ -1106,7 +3082,7 @@ function dashboard() {
                 ...payloadBase,
                 contrato: 'exportacion-unificada',
                 endpoint: 'api/exportar_reporte',
-                orden: ['ponderacion', 'riesgo', 'tendencia', 'uptime_vs_downtime', 'estadisticas'],
+                orden: ['ponderacion', 'riesgo', 'tendencia_mes', 'tendencia_semana', 'tendencia_dia', 'uptime_vs_downtime', 'estadisticas'],
                 opcionesPdf,
                 seccionesPdf: this.construirSeccionesReportePdf(opcionesPdf),
             };
@@ -1173,14 +3149,18 @@ function dashboard() {
             modal.secciones.ponderacion.filtros.fechaFin = modal.comunes.fechaFin;
             modal.secciones.riesgo.filtros.fechaIni = modal.comunes.fechaIni;
             modal.secciones.riesgo.filtros.fechaFin = modal.comunes.fechaFin;
+            modal.secciones.tendencia.filtros.fechaIni = modal.comunes.fechaIni;
+            modal.secciones.tendencia.filtros.fechaFin = modal.comunes.fechaFin;
             modal.secciones.estadisticas.filtros.fechaIni = modal.comunes.fechaIni;
             modal.secciones.estadisticas.filtros.fechaFin = modal.comunes.fechaFin;
 
             await Promise.all([
                 this.cargarOpcionesExportacionSeccion('ponderacion', tipoModal),
                 this.cargarOpcionesExportacionSeccion('riesgo', tipoModal),
+                this.cargarOpcionesExportacionSeccion('tendencia', tipoModal),
                 this.cargarOpcionesExportacionSeccion('estadisticas', tipoModal),
                 this.cargarOpcionesCodigosExportacion('riesgo', tipoModal),
+                this.cargarOpcionesCodigosExportacion('tendencia', tipoModal),
                 this.cargarOpcionesCodigosExportacion('estadisticas', tipoModal),
             ]);
         },
@@ -1316,6 +3296,9 @@ function dashboard() {
             if (claveSeccion === 'riesgo') {
                 await this.cargarOpcionesCodigosExportacion(claveSeccion, tipoModal);
             }
+            if (claveSeccion === 'tendencia') {
+                await this.cargarOpcionesCodigosExportacion(claveSeccion, tipoModal);
+            }
             if (claveSeccion === 'estadisticas') {
                 await this.cargarOpcionesCodigosExportacion(claveSeccion, tipoModal);
             }
@@ -1326,16 +3309,81 @@ function dashboard() {
             if (claveSeccion === 'riesgo') {
                 await this.cargarOpcionesCodigosExportacion(claveSeccion, tipoModal);
             }
+            if (claveSeccion === 'tendencia') {
+                await this.cargarOpcionesCodigosExportacion(claveSeccion, tipoModal);
+            }
             if (claveSeccion === 'estadisticas') {
                 await this.cargarOpcionesCodigosExportacion(claveSeccion, tipoModal);
             }
         },
 
-        cambiarPeriodoTendencia(periodo) {
+        async cambiarPeriodoTendencia(periodo) {
             this.periodoTendencia = periodo;
             if(this.vistaActiva === 'tendencia') {
-                this.cargarTendencia();
+                await this.cargarVistaActual();
             }
+        },
+
+        obtenerClaveCargaVista(vista = this.vistaActiva) {
+            const codigos = Array.isArray(this.filtros.codigos)
+                ? [...new Set(this.filtros.codigos.map(codigo => String(codigo).trim()).filter(Boolean))]
+                : [];
+            const codigoActual = this.obtenerCodigoSeleccionado();
+
+            return [
+                String(vista || ''),
+                String(this.filtros.fechaIni || ''),
+                String(this.filtros.fechaFin || ''),
+                String(this.filtros.planta || ''),
+                String(this.filtros.equipo || ''),
+                String(this.filtros.programado || ''),
+                codigos.join(','),
+                String(codigoActual.codigo || ''),
+                vista === 'tendencia' ? String(this.periodoTendencia || '') : '',
+            ].join('|');
+        },
+
+        async ejecutarCargaVistaSingleFlight(vista, ejecutarCarga) {
+            let clave = this.obtenerClaveCargaVista(vista);
+
+            if (this.vistaCargaEnCurso) {
+                if (this.vistaCargaEnCursoClave === clave) {
+                    return this.vistaCargaEnCurso;
+                }
+
+                try {
+                    await this.vistaCargaEnCurso;
+                } catch (err) {
+                    console.warn('Carga previa de vista finalizo con error:', err);
+                }
+
+                if (this.vistaActiva !== vista) {
+                    return;
+                }
+
+                clave = this.obtenerClaveCargaVista(vista);
+                if (this.vistaCargaEnCurso && this.vistaCargaEnCursoClave === clave) {
+                    return this.vistaCargaEnCurso;
+                }
+            }
+
+            const promesaCarga = (async () => {
+                await ejecutarCarga();
+            })();
+
+            this.vistaCargaEnCurso = promesaCarga;
+            this.vistaCargaEnCursoClave = clave;
+
+            try {
+                await promesaCarga;
+            } finally {
+                if (this.vistaCargaEnCurso === promesaCarga) {
+                    this.vistaCargaEnCurso = null;
+                    this.vistaCargaEnCursoClave = '';
+                }
+            }
+
+            return promesaCarga;
         },
 
                 /* == Navegación entre vistas ==
@@ -1367,19 +3415,27 @@ function dashboard() {
             }
 
             this.mensajeVista = '';
+            const vistaObjetivo = this.vistaActiva;
 
-            if (this.vistaActiva === 'ponderacion') {
-                await this.cargarPonderacion();
-            } else if (this.vistaActiva === 'riesgo') {
-                await this.cargarRiesgo();
-            } else if (this.vistaActiva === 'tendencia') {
-                await Promise.all([
-                    this.cargarTendencia(),
-                    this.cargarUptimeVsDowntime(),
-                ]);
-            } else if (this.vistaActiva === 'estadisticas') {
-                await this.cargarEstadisticas();
-            }
+            await this.ejecutarCargaVistaSingleFlight(vistaObjetivo, async () => {
+                if (this.vistaActiva !== vistaObjetivo) return;
+
+                if (vistaObjetivo === 'ponderacion') {
+                    await this.cargarPonderacion();
+                } else if (vistaObjetivo === 'riesgo') {
+                    await this.cargarRiesgo();
+                } else if (vistaObjetivo === 'tendencia') {
+                    if (!this.modalTendencia?.abierto) return;
+
+                    if (this.modalTendencia.tipo === 'uptime') {
+                        await this.cargarUptimeVsDowntime();
+                    } else {
+                        await this.cargarTendencia();
+                    }
+                } else if (vistaObjetivo === 'estadisticas') {
+                    await this.cargarEstadisticas();
+                }
+            });
         },
 
         // Reaplica los filtros sin salir de la vista actual.
@@ -1560,10 +3616,18 @@ function dashboard() {
                 this.modalExportar.secciones.estadisticas.filtros.codigos = [];
                 this.modalExportar.secciones.estadisticas.filtros.codigo = '';
             }
+            if(this.modalExportar?.secciones?.tendencia?.filtros){
+                this.modalExportar.secciones.tendencia.filtros.codigos = [];
+                this.modalExportar.secciones.tendencia.filtros.codigo = '';
+            }
 
             if (this.modalExportarReporte?.secciones?.riesgo?.filtros) {
                 this.modalExportarReporte.secciones.riesgo.filtros.codigos = [];
                 this.modalExportarReporte.secciones.riesgo.filtros.codigo = '';
+            }
+            if (this.modalExportarReporte?.secciones?.tendencia?.filtros) {
+                this.modalExportarReporte.secciones.tendencia.filtros.codigos = [];
+                this.modalExportarReporte.secciones.tendencia.filtros.codigo = '';
             }
             if (this.modalExportarReporte?.secciones?.estadisticas?.filtros) {
                 this.modalExportarReporte.secciones.estadisticas.filtros.codigos = [];
@@ -1577,10 +3641,7 @@ function dashboard() {
                 this.charts.riesgo.destroy();
                 this.charts.riesgo = null;
             }
-            if (this.charts.tendencia) {
-                this.charts.tendencia.destroy();
-                this.charts.tendencia = null;
-            }
+            this.disposeTendenciaAmcharts();
             if (this.charts.uptimeVsDowntime) {
                 this.charts.uptimeVsDowntime.destroy();
                 this.charts.uptimeVsDowntime = null;
@@ -1648,6 +3709,46 @@ function dashboard() {
             await this.$nextTick();
             await new Promise(requestAnimationFrame);
             await new Promise(requestAnimationFrame);
+        },
+
+        async esperarLiberacionRootTendencia(contenedor, maxIntentos = 12) {
+            for (let intento = 0; intento < maxIntentos; intento++) {
+                if (!Array.isArray(am5?.registry?.rootElements)) {
+                    return true;
+                }
+
+                const host = this.tendenciaAmchartsHostEl instanceof Element
+                    ? this.tendenciaAmchartsHostEl
+                    : contenedor?.querySelector?.('.tendencia-amcharts-host');
+
+                const rootsDelContenedor = am5.registry.rootElements.filter(
+                    (rootExistente) => {
+                        const dom = rootExistente?.dom;
+                        return dom === contenedor || (host instanceof Element && dom === host);
+                    }
+                );
+
+                if (rootsDelContenedor.length === 0) {
+                    return true;
+                }
+
+                for (const rootExistente of rootsDelContenedor) {
+                    try {
+                        const estaVivo = typeof rootExistente?.isDisposed === 'function'
+                            ? !rootExistente.isDisposed()
+                            : !rootExistente?._disposed;
+                        if (estaVivo) {
+                            rootExistente.dispose();
+                        }
+                    } catch (err) {
+                        console.warn('No se pudo liberar root pendiente de tendencia:', err);
+                    }
+                }
+
+                await new Promise(requestAnimationFrame);
+            }
+
+            return false;
         },
 
         // Espera a que el canvas exista y tenga tamaño real antes de dibujar.
@@ -1729,7 +3830,671 @@ function dashboard() {
             enlace.click();
         },
 
-                /* == Carga de datos y gráficos ==
+        disposeTendenciaAmcharts() {
+            if (this.tendenciaAmchartsExporting && typeof this.tendenciaAmchartsExporting.dispose === 'function') {
+                try {
+                    this.tendenciaAmchartsExporting.dispose();
+                } catch (err) {
+                    console.warn('No se pudo liberar exporting de tendencia:', err);
+                }
+            }
+            this.tendenciaAmchartsExporting = null;
+
+            if (this.tendenciaAmchartsRoot) {
+                try {
+                    this.tendenciaAmchartsRoot.dispose();
+                } catch (err) {
+                    console.warn('No se pudo liberar root de tendencia:', err);
+                }
+            }
+            this.tendenciaAmchartsRoot = null;
+            this.tendenciaAmchartsChart = null;
+            this.tendenciaAmchartsXAxis = null;
+            this.tendenciaAmchartsYAxis = null;
+            this.tendenciaAmchartsLegend = null;
+            this.tendenciaAmchartsHostEl = null;
+
+            if (this.tendenciaTotalAmchartsExporting && typeof this.tendenciaTotalAmchartsExporting.dispose === 'function') {
+                try {
+                    this.tendenciaTotalAmchartsExporting.dispose();
+                } catch (err) {
+                    console.warn('No se pudo liberar exporting de tendencia total:', err);
+                }
+            }
+            this.tendenciaTotalAmchartsExporting = null;
+
+            if (this.tendenciaTotalAmchartsRoot) {
+                try {
+                    this.tendenciaTotalAmchartsRoot.dispose();
+                } catch (err) {
+                    console.warn('No se pudo liberar root de tendencia total:', err);
+                }
+            }
+            this.tendenciaTotalAmchartsRoot = null;
+            this.tendenciaTotalAmchartsChart = null;
+            this.tendenciaTotalAmchartsXAxis = null;
+            this.tendenciaTotalAmchartsYAxis = null;
+            this.tendenciaTotalAmchartsHostEl = null;
+
+            const periodosTendencia = ['mes', 'semana', 'dia', 'donut'];
+            for (const periodo of periodosTendencia) {
+                const estado = this.tendenciaPeriodoAmcharts?.[periodo];
+                if (estado?.exporting && typeof estado.exporting.dispose === 'function') {
+                    try {
+                        estado.exporting.dispose();
+                    } catch (err) {
+                        console.warn('No se pudo liberar exporting de tendencia agrupada:', err);
+                    }
+                }
+                if (estado?.root) {
+                    try {
+                        estado.root.dispose();
+                    } catch (err) {
+                        console.warn('No se pudo liberar root de tendencia agrupada:', err);
+                    }
+                }
+                if (estado?.hostEl) {
+                    estado.hostEl.innerHTML = '';
+                }
+                this.tendenciaPeriodoAmcharts[periodo] = null;
+            }
+
+            const contenedor = document.getElementById('chart-tendencia');
+            if (contenedor && Array.isArray(am5?.registry?.rootElements)) {
+                const roots = [...am5.registry.rootElements];
+                for (const rootExistente of roots) {
+                    if (rootExistente?.dom === contenedor) {
+                        try {
+                            rootExistente.dispose();
+                        } catch (err) {
+                            console.warn('No se pudo liberar root registrado de tendencia:', err);
+                        }
+                    }
+                }
+            }
+
+            this.charts.tendencia = null;
+
+            if (contenedor) {
+                contenedor.innerHTML = '';
+            }
+
+            const contenedorTotal = document.getElementById('chart-tendencia-total');
+            if (contenedorTotal && Array.isArray(am5?.registry?.rootElements)) {
+                const roots = [...am5.registry.rootElements];
+                for (const rootExistente of roots) {
+                    if (rootExistente?.dom === contenedorTotal) {
+                        try {
+                            rootExistente.dispose();
+                        } catch (err) {
+                            console.warn('No se pudo liberar root registrado de tendencia total:', err);
+                        }
+                    }
+                }
+            }
+
+            if (contenedorTotal) {
+                contenedorTotal.innerHTML = '';
+            }
+
+            ['chart-tendencia-mes', 'chart-tendencia-semana', 'chart-tendencia-dia', 'chart-tendencia-donut'].forEach((id) => {
+                const nodo = document.getElementById(id);
+                if (nodo) nodo.innerHTML = '';
+            });
+        },
+
+        obtenerHostTendencia(contenedor) {
+            if (!(contenedor instanceof Element)) {
+                return null;
+            }
+
+            const hostActual = this.tendenciaAmchartsHostEl;
+            if (hostActual instanceof Element && hostActual.parentElement === contenedor) {
+                return hostActual;
+            }
+
+            let host = contenedor.querySelector('.tendencia-amcharts-host');
+            if (!(host instanceof HTMLElement)) {
+                host = document.createElement('div');
+                host.className = 'tendencia-amcharts-host';
+                host.style.width = '100%';
+                host.style.height = '100%';
+                host.style.minHeight = '100%';
+                contenedor.innerHTML = '';
+                contenedor.appendChild(host);
+            }
+
+            this.tendenciaAmchartsHostEl = host;
+            return host;
+        },
+
+        recrearHostTendencia(contenedor) {
+            if (!(contenedor instanceof Element)) {
+                return null;
+            }
+
+            const anterior = this.tendenciaAmchartsHostEl;
+            if (anterior instanceof Element && anterior.parentElement === contenedor) {
+                anterior.remove();
+            }
+
+            this.tendenciaAmchartsHostEl = null;
+            return this.obtenerHostTendencia(contenedor);
+        },
+
+        obtenerHostTendenciaTotal(contenedor) {
+            if (!(contenedor instanceof Element)) {
+                return null;
+            }
+
+            const hostActual = this.tendenciaTotalAmchartsHostEl;
+            if (hostActual instanceof Element && hostActual.parentElement === contenedor) {
+                return hostActual;
+            }
+
+            let host = contenedor.querySelector('.tendencia-amcharts-host-total');
+            if (!(host instanceof HTMLElement)) {
+                host = document.createElement('div');
+                host.className = 'tendencia-amcharts-host-total';
+                host.style.width = '100%';
+                host.style.height = '100%';
+                host.style.minHeight = '100%';
+                contenedor.innerHTML = '';
+                contenedor.appendChild(host);
+            }
+
+            this.tendenciaTotalAmchartsHostEl = host;
+            return host;
+        },
+
+        obtenerHostTendenciaPeriodo(contenedor, periodo) {
+            if (!(contenedor instanceof Element)) {
+                return null;
+            }
+
+            const claseHost = `tendencia-amcharts-host-${periodo}`;
+            let host = contenedor.querySelector(`.${claseHost}`);
+            if (!(host instanceof HTMLElement)) {
+                host = document.createElement('div');
+                host.className = claseHost;
+                host.style.width = '100%';
+                host.style.height = '100%';
+                host.style.minHeight = '100%';
+                contenedor.innerHTML = '';
+                contenedor.appendChild(host);
+            }
+
+            return host;
+        },
+
+        disposeTendenciaPeriodo(periodo) {
+            const estado = this.tendenciaPeriodoAmcharts?.[periodo];
+            if (!estado) return;
+
+            if (estado.exporting && typeof estado.exporting.dispose === 'function') {
+                try {
+                    estado.exporting.dispose();
+                } catch (err) {
+                    console.warn('No se pudo liberar exporting de tendencia agrupada:', err);
+                }
+            }
+
+            if (estado.root && typeof estado.root.dispose === 'function') {
+                try {
+                    estado.root.dispose();
+                } catch (err) {
+                    console.warn('No se pudo liberar root de tendencia agrupada:', err);
+                }
+            }
+
+            if (estado.hostEl) {
+                estado.hostEl.innerHTML = '';
+            }
+
+            this.tendenciaPeriodoAmcharts[periodo] = null;
+        },
+
+        recrearHostTendenciaTotal(contenedor) {
+            if (!(contenedor instanceof Element)) {
+                return null;
+            }
+
+            const anterior = this.tendenciaTotalAmchartsHostEl;
+            if (anterior instanceof Element && anterior.parentElement === contenedor) {
+                anterior.remove();
+            }
+
+            this.tendenciaTotalAmchartsHostEl = null;
+            return this.obtenerHostTendenciaTotal(contenedor);
+        },
+
+        ajustarLegendTendenciaResponsive(chart, legend, legendGridLayout, totalSeries = 0) {
+            if (!chart || !legend || !legendGridLayout) return;
+
+            const anchoChart = Number(chart.width?.() || chart.plotContainer?.width?.() || 0);
+            let maxColumns = 4;
+
+            if (anchoChart <= 560) {
+                maxColumns = 1;
+            } else if (anchoChart <= 760) {
+                maxColumns = 2;
+            } else if (anchoChart <= 980) {
+                maxColumns = 3;
+            }
+
+            legendGridLayout.set('maxColumns', maxColumns);
+
+            const cantidad = Math.max(1, Number(totalSeries || 0));
+            const filas = Math.max(1, Math.ceil(cantidad / maxColumns));
+            const altoCalculado = Math.max(24, Math.min(52, (filas * 14) + 4));
+            legend.set('height', altoCalculado);
+        },
+
+        asegurarRootTendencia(contenedor) {
+            if (!(contenedor instanceof Element)) {
+                throw new Error('Contenedor de tendencia invalido.');
+            }
+
+            let host = this.obtenerHostTendencia(contenedor);
+            if (!(host instanceof Element)) {
+                throw new Error('Host de tendencia invalido.');
+            }
+
+            const rootVivo = (rootRef) => {
+                if (!rootRef || !rootRef.dom) return false;
+                if (typeof rootRef.isDisposed === 'function') return !rootRef.isDisposed();
+                return !rootRef._disposed;
+            };
+
+            const rootActual = this.tendenciaAmchartsRoot;
+            const mismoContenedor = rootVivo(rootActual) && rootActual.dom === host;
+
+            if (mismoContenedor && this.tendenciaAmchartsChart && this.tendenciaAmchartsXAxis && this.tendenciaAmchartsYAxis && this.tendenciaAmchartsLegend) {
+                return {
+                    root: this.tendenciaAmchartsRoot,
+                    chart: this.tendenciaAmchartsChart,
+                    xAxis: this.tendenciaAmchartsXAxis,
+                    yAxis: this.tendenciaAmchartsYAxis,
+                    legend: this.tendenciaAmchartsLegend,
+                };
+            }
+
+            let root = null;
+            if (Array.isArray(am5?.registry?.rootElements)) {
+                const rootsDelContenedor = am5.registry.rootElements.filter(
+                    (rootExistente) => rootExistente?.dom === host
+                );
+
+                root = rootsDelContenedor.find((rootExistente) => rootVivo(rootExistente)) || null;
+
+                // Hay root registrado en el mismo nodo, pero aun no se libera completamente.
+                // En este estado NO se puede crear otro Root.new en este tick.
+                if (!root && rootsDelContenedor.length > 0) {
+                    const todosLiberados = rootsDelContenedor.every((rootExistente) => !rootVivo(rootExistente));
+                    if (todosLiberados) {
+                        host = this.recrearHostTendencia(contenedor);
+                    } else {
+                        throw new Error('Root de tendencia en limpieza.');
+                    }
+                }
+            }
+
+            if (!(host instanceof Element)) {
+                throw new Error('Host de tendencia no disponible.');
+            }
+
+            if (!root) {
+                try {
+                    root = am5.Root.new(host);
+                } catch (err) {
+                    const mensaje = String(err?.message || err || '');
+                    if (mensaje.includes('multiple Roots') && Array.isArray(am5?.registry?.rootElements)) {
+                        const rootRegistrado = am5.registry.rootElements.find(
+                            (rootExistente) => rootExistente?.dom === host
+                        ) || null;
+                        if (rootRegistrado && rootVivo(rootRegistrado)) {
+                            root = rootRegistrado;
+                        } else {
+                            throw new Error('Root de tendencia en limpieza.');
+                        }
+                    } else {
+                        throw err;
+                    }
+                }
+            }
+
+            if (!rootVivo(root)) {
+                throw new Error('Root de tendencia no disponible o ya liberado.');
+            }
+
+            // Regenera la estructura interna del chart dentro del mismo root.
+            root.container.children.clear();
+            root.setThemes([am5themes_Animated.new(root)]);
+
+            const chart = root.container.children.push(am5xy.XYChart.new(root, {
+                panX: true,
+                panY: false,
+                wheelX: 'panX',
+                wheelY: 'zoomX',
+                pinchZoomX: true,
+                wheelZoomPositionX: 0.5,
+            }));
+            chart.autoLayout = true;
+
+            const xRenderer = am5xy.AxisRendererX.new(root, { minGridDistance: 70 });
+            xRenderer.labels.template.setAll({
+                rotation: 0,
+                centerY: am5.p50,
+                centerX: am5.p50,
+                paddingTop: 6,
+                fontSize: 10,
+            });
+
+            const xAxis = chart.xAxes.push(am5xy.DateAxis.new(root, {
+                baseInterval: { timeUnit: 'day', count: 1 },
+                groupData: true,
+                groupCount: 80,
+                groupIntervals: [
+                    { timeUnit: 'day', count: 1 },
+                    { timeUnit: 'week', count: 1 },
+                    { timeUnit: 'month', count: 1 },
+                ],
+                renderer: xRenderer,
+                tooltip: am5.Tooltip.new(root, {}),
+            }));
+            xAxis.get('dateFormats')['day'] = 'dd/MM';
+            xAxis.get('dateFormats')['week'] = "'Sem' ww";
+            xAxis.get('dateFormats')['month'] = 'MMM yyyy';
+
+            const yAxis = chart.yAxes.push(am5xy.ValueAxis.new(root, {
+                extraMin: 0.04,
+                extraMax: 0.1,
+                renderer: am5xy.AxisRendererY.new(root, {}),
+            }));
+            yAxis.get('renderer').labels.template.setAll({
+                fontSize: 10,
+            });
+
+            const legendHost = chart.topAxesContainer.children.push(am5.Container.new(root, {
+                width: am5.percent(100),
+                layout: root.verticalLayout,
+                paddingBottom: 2,
+            }));
+
+            const legendGridLayout = am5.GridLayout.new(root, {
+                maxColumns: 4,
+                fixedWidthGrid: true,
+            });
+
+            const legend = legendHost.children.push(am5.Legend.new(root, {
+                centerX: am5.p50,
+                x: am5.p50,
+                width: am5.percent(100),
+                height: 44,
+                layout: legendGridLayout,
+                verticalScrollbar: am5.Scrollbar.new(root, {
+                    orientation: 'vertical',
+                }),
+            }));
+
+            legend.valueLabels.template.set('forceHidden', true);
+            legend.markers.template.setAll({
+                width: 6,
+                height: 6,
+                centerY: am5.p50,
+            });
+            legend.labels.template.setAll({
+                fontSize: 11,
+                fontWeight: '500',
+            });
+            legend.itemContainers.template.setAll({
+                paddingTop: 1,
+                paddingBottom: 1,
+                paddingLeft: 4,
+                paddingRight: 4,
+                marginRight: 4,
+                marginBottom: 2,
+                interactive: true,
+                cursorOverStyle: 'pointer',
+                clickTarget: 'itemContainer',
+            });
+            const setupItemLegendPrevio = legend.itemContainers.template.setup;
+            legend.itemContainers.template.setup = (item) => {
+                if (typeof setupItemLegendPrevio === 'function') {
+                    setupItemLegendPrevio(item);
+                }
+
+                item.events.on('dataitemchanged', () => {
+                    const dataItem = item.dataItem;
+                    const series = dataItem?.dataContext;
+                    const color = series?.get?.('stroke');
+                    if (!color) return;
+
+                    item.set('background', am5.RoundedRectangle.new(root, {
+                        fill: color,
+                        fillOpacity: 0.14,
+                        stroke: color,
+                        strokeOpacity: 0.95,
+                        cornerRadiusTL: 10,
+                        cornerRadiusTR: 10,
+                        cornerRadiusBL: 10,
+                        cornerRadiusBR: 10,
+                    }));
+
+                    const label = dataItem.get('label');
+                    if (label) {
+                        label.setAll({ fill: color });
+                    }
+                });
+            };
+
+            chart.events.on('boundschanged', () => {
+                this.ajustarLegendTendenciaResponsive(chart, legend, legendGridLayout, legend.dataItems.length);
+            });
+            this.ajustarLegendTendenciaResponsive(chart, legend, legendGridLayout, legend.dataItems.length);
+
+            chart.set('cursor', am5xy.XYCursor.new(root, { behavior: 'zoomX' }));
+            chart.set('scrollbarX', am5.Scrollbar.new(root, { orientation: 'horizontal' }));
+
+            this.tendenciaAmchartsRoot = root;
+            this.tendenciaAmchartsChart = chart;
+            this.tendenciaAmchartsXAxis = xAxis;
+            this.tendenciaAmchartsYAxis = yAxis;
+            this.tendenciaAmchartsLegend = legend;
+            this.tendenciaAmchartsExporting = am5plugins_exporting.Exporting.new(root, {
+                filePrefix: 'grafico_tendencia',
+                pngOptions: { quality: 1 },
+            });
+
+            return { root, chart, xAxis, yAxis, legend };
+        },
+
+        asegurarRootTendenciaTotal(contenedor) {
+            if (!(contenedor instanceof Element)) {
+                throw new Error('Contenedor de tendencia total invalido.');
+            }
+
+            let host = this.obtenerHostTendenciaTotal(contenedor);
+            if (!(host instanceof Element)) {
+                throw new Error('Host de tendencia total invalido.');
+            }
+
+            const rootVivo = (rootRef) => {
+                if (!rootRef || !rootRef.dom) return false;
+                if (typeof rootRef.isDisposed === 'function') return !rootRef.isDisposed();
+                return !rootRef._disposed;
+            };
+
+            const rootActual = this.tendenciaTotalAmchartsRoot;
+            const mismoContenedor = rootVivo(rootActual) && rootActual.dom === host;
+
+            if (mismoContenedor && this.tendenciaTotalAmchartsChart && this.tendenciaTotalAmchartsXAxis && this.tendenciaTotalAmchartsYAxis) {
+                return {
+                    root: this.tendenciaTotalAmchartsRoot,
+                    chart: this.tendenciaTotalAmchartsChart,
+                    xAxis: this.tendenciaTotalAmchartsXAxis,
+                    yAxis: this.tendenciaTotalAmchartsYAxis,
+                };
+            }
+
+            let root = null;
+            if (Array.isArray(am5?.registry?.rootElements)) {
+                const rootsDelContenedor = am5.registry.rootElements.filter(
+                    (rootExistente) => rootExistente?.dom === host
+                );
+
+                root = rootsDelContenedor.find((rootExistente) => rootVivo(rootExistente)) || null;
+
+                if (!root && rootsDelContenedor.length > 0) {
+                    const todosLiberados = rootsDelContenedor.every((rootExistente) => !rootVivo(rootExistente));
+                    if (todosLiberados) {
+                        host = this.recrearHostTendenciaTotal(contenedor);
+                    } else {
+                        throw new Error('Root de tendencia total en limpieza.');
+                    }
+                }
+            }
+
+            if (!(host instanceof Element)) {
+                throw new Error('Host de tendencia total no disponible.');
+            }
+
+            if (!root) {
+                root = am5.Root.new(host);
+            }
+
+            if (!rootVivo(root)) {
+                throw new Error('Root de tendencia total no disponible o ya liberado.');
+            }
+
+            root.container.children.clear();
+            root.setThemes([am5themes_Animated.new(root)]);
+
+            const chart = root.container.children.push(am5xy.XYChart.new(root, {
+                panX: true,
+                panY: false,
+                wheelX: 'panX',
+                wheelY: 'zoomX',
+                pinchZoomX: true,
+                wheelZoomPositionX: 0.5,
+            }));
+            chart.autoLayout = true;
+
+            const xRenderer = am5xy.AxisRendererX.new(root, { minGridDistance: 70 });
+            xRenderer.labels.template.setAll({
+                rotation: 0,
+                centerY: am5.p50,
+                centerX: am5.p50,
+                paddingTop: 6,
+                fontSize: 10,
+            });
+
+            const xAxis = chart.xAxes.push(am5xy.DateAxis.new(root, {
+                baseInterval: { timeUnit: 'day', count: 1 },
+                groupData: true,
+                groupCount: 80,
+                groupIntervals: [
+                    { timeUnit: 'day', count: 1 },
+                    { timeUnit: 'week', count: 1 },
+                    { timeUnit: 'month', count: 1 },
+                ],
+                renderer: xRenderer,
+                tooltip: am5.Tooltip.new(root, {}),
+            }));
+            xAxis.get('dateFormats')['day'] = 'dd/MM';
+            xAxis.get('dateFormats')['week'] = "'Sem' ww";
+            xAxis.get('dateFormats')['month'] = 'MMM yyyy';
+
+            const yAxis = chart.yAxes.push(am5xy.ValueAxis.new(root, {
+                extraMin: 0.04,
+                extraMax: 0.1,
+                renderer: am5xy.AxisRendererY.new(root, {}),
+            }));
+            yAxis.get('renderer').labels.template.setAll({
+                fontSize: 10,
+            });
+
+            chart.set('cursor', am5xy.XYCursor.new(root, { behavior: 'zoomX' }));
+            chart.set('scrollbarX', am5.Scrollbar.new(root, { orientation: 'horizontal' }));
+
+            this.tendenciaTotalAmchartsRoot = root;
+            this.tendenciaTotalAmchartsChart = chart;
+            this.tendenciaTotalAmchartsXAxis = xAxis;
+            this.tendenciaTotalAmchartsYAxis = yAxis;
+            this.tendenciaTotalAmchartsExporting = am5plugins_exporting.Exporting.new(root, {
+                filePrefix: 'grafico_tendencia_total',
+                pngOptions: { quality: 1 },
+            });
+
+            return { root, chart, xAxis, yAxis };
+        },
+
+        descargarDataUriConTitulo(dataUri, nombreArchivo, titulo) {
+            if (!dataUri) return;
+
+            const imagen = new Image();
+            imagen.onload = () => {
+                const ancho = imagen.width;
+                const alto = imagen.height;
+                const lienzo = document.createElement('canvas');
+                const contexto = lienzo.getContext('2d');
+                if (!contexto) return;
+
+                const margen = 32;
+                const fuenteTitulo = '700 22px Arial, sans-serif';
+                const alturaLinea = 28;
+                const anchoMaximo = Math.max(200, ancho - (margen * 2));
+
+                contexto.font = fuenteTitulo;
+                const palabras = String(titulo || '').split(/\s+/).filter(Boolean);
+                const lineas = [];
+                let lineaActual = '';
+
+                for (const palabra of palabras) {
+                    const prueba = lineaActual ? `${lineaActual} ${palabra}` : palabra;
+                    if (contexto.measureText(prueba).width > anchoMaximo && lineaActual) {
+                        lineas.push(lineaActual);
+                        lineaActual = palabra;
+                    } else {
+                        lineaActual = prueba;
+                    }
+                }
+
+                if (lineaActual) {
+                    lineas.push(lineaActual);
+                }
+
+                const altoTitulo = Math.max(64, (lineas.length * alturaLinea) + margen);
+                lienzo.width = ancho;
+                lienzo.height = alto + altoTitulo;
+
+                contexto.fillStyle = '#ffffff';
+                contexto.fillRect(0, 0, lienzo.width, lienzo.height);
+
+                contexto.fillStyle = '#111827';
+                contexto.font = fuenteTitulo;
+                contexto.textAlign = 'center';
+                contexto.textBaseline = 'top';
+
+                let y = 18;
+                for (const linea of lineas) {
+                    contexto.fillText(linea, ancho / 2, y);
+                    y += alturaLinea;
+                }
+
+                contexto.drawImage(imagen, 0, altoTitulo, ancho, alto);
+
+                const enlace = document.createElement('a');
+                enlace.href = lienzo.toDataURL('image/png');
+                enlace.download = nombreArchivo;
+                enlace.click();
+            };
+
+            imagen.src = dataUri;
+        },
+        
+
+                /* == Carga de datos y gráficas ==
                      Ejecuta consultas y dibuja las vistas que ve el usuario. */
         async cargarPonderacion() {
             if (!this.filtros.fechaIni || !this.filtros.fechaFin) {
@@ -1745,7 +4510,6 @@ function dashboard() {
             });
 
             if (this.filtros.planta) params.set('planta', this.filtros.planta);
-            if (this.filtros.equipo) params.set('equipo', this.filtros.equipo);
             if (this.filtros.programado) params.set('programado', this.filtros.programado);
             try {
                 const res = await fetch(`api/ponderacion.php?${params}`);
@@ -1787,6 +4551,59 @@ function dashboard() {
             };
 
             return mapa[color] || 'rgba(100, 116, 139, 0.82)';
+        },
+
+        hslAHex(h, s, l) {
+            const hue = Number(h);
+            const sat = Number(s) / 100;
+            const lig = Number(l) / 100;
+
+            const c = (1 - Math.abs((2 * lig) - 1)) * sat;
+            const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+            const m = lig - (c / 2);
+
+            let r = 0;
+            let g = 0;
+            let b = 0;
+
+            if (hue >= 0 && hue < 60) {
+                r = c;
+                g = x;
+                b = 0;
+            } else if (hue < 120) {
+                r = x;
+                g = c;
+                b = 0;
+            } else if (hue < 180) {
+                r = 0;
+                g = c;
+                b = x;
+            } else if (hue < 240) {
+                r = 0;
+                g = x;
+                b = c;
+            } else if (hue < 300) {
+                r = x;
+                g = 0;
+                b = c;
+            } else {
+                r = c;
+                g = 0;
+                b = x;
+            }
+
+            const aHex = (valor) => {
+                const num = Math.round((valor + m) * 255);
+                return num.toString(16).padStart(2, '0');
+            };
+
+            return `#${aHex(r)}${aHex(g)}${aHex(b)}`;
+        },
+
+        getColorFormatoPorIndice(indice) {
+            const paso = 137.508;
+            const hue = (Number(indice) * paso) % 360;
+            return this.hslAHex(hue, 74, 46);
         },
 
         async cargarOpcionesEquipos() {
@@ -1886,7 +4703,8 @@ function dashboard() {
             this.filtros.codigos = Array.isArray(this.filtros.codigos) ? [...new Set(this.filtros.codigos)] : [];
 
             const codigoPrincipal = this.filtros.codigos.length > 0 ? this.filtros.codigos[0] : '';
-            const descripcionPrincipal = codigoPrincipal ? (this.opcionesCodigos.find(item => item.Codigo === codigoPrincipal)?.Descripcion || '') : '';
+            const descripcionPrincipal = codigoPrincipal
+                ? (this.opcionesCodigos.find(item => item.Codigo === codigoPrincipal)?.Descripcion || '') : '';
 
             this.filtros.codigo = codigoPrincipal ? `${codigoPrincipal}|${descripcionPrincipal}` : '';
             this.filtros.descripcion = descripcionPrincipal;
@@ -1917,9 +4735,15 @@ function dashboard() {
         async dibujarUptimeVsDowntime(datos) {
             if (this.charts.uptimeVsDowntime) this.charts.uptimeVsDowntime.destroy();
 
-            await this.esperarCanvasListo('chart-uptime');
-            const ctx = this.getCanvasContext('chart-uptime');
-            if (!ctx) return;
+            await this.esperarRender();
+            const contenedor = document.getElementById('chart-uptime');
+            if (!contenedor) return;
+            contenedor.innerHTML = '';
+            const host = document.createElement('div');
+            host.className = 'grafica-amcharts';
+            host.style.width = '100%';
+            host.style.height = '100%';
+            contenedor.appendChild(host);
 
             const codigoActual = this.obtenerCodigoSeleccionado();
 
@@ -1961,19 +4785,10 @@ function dashboard() {
                 }
             }
 
-            const uptimePorMes = meses.map((mes, indice) => {
-                const diasDelMes = new Date(anioActual, mes.mes, 0).getDate();
+            const uptimePorMes = meses.map((m, indice) => {
+                const diasDelMes = new Date(anioActual, m.mes, 0).getDate();
                 return (diasDelMes * 24) - downtimePorMes[indice];
             });
-
-            const datasets = [{
-                label: 'Uptime',
-                data: uptimePorMes,
-                stack: 'tiempo',
-                backgroundColor: 'rgba(34, 197, 94, 0.75)',
-                borderColor: '#16a34a',
-                borderWidth: 1,
-            }];
 
             const codigoSeleccionado = codigoActual.codigo;
             const seleccionadoPorMes = codigoSeleccionado
@@ -1988,82 +4803,95 @@ function dashboard() {
                 return suma;
             });
 
-            if (codigoSeleccionado) {
-                datasets.push({
-                    label: `TM ${codigoSeleccionado}`,
-                    codigoTM: codigoSeleccionado,
-                    data: seleccionadoPorMes,
-                    stack: 'tiempo',
-                    backgroundColor: '#f97316',
-                    borderColor: '#ffffff',
-                    borderWidth: 2,
-                    borderSkipped: false,
+            const data = meses.map((m, indice) => ({
+                mes: m.nombreMes,
+                uptime: Number(uptimePorMes[indice] || 0),
+                tmSeleccionado: Number(seleccionadoPorMes[indice] || 0),
+                otrosTm: Number(restoPorMes[indice] || 0),
+            }));
+
+            const root = am5.Root.new(host);
+            root.setThemes([am5themes_Animated.new(root)]);
+
+            const chart = root.container.children.push(am5xy.XYChart.new(root, {
+                panX: false,
+                panY: false,
+                wheelX: 'none',
+                wheelY: 'none',
+            }));
+
+            const xAxis = chart.xAxes.push(am5xy.CategoryAxis.new(root, {
+                categoryField: 'mes',
+                renderer: am5xy.AxisRendererX.new(root, { minGridDistance: 40 }),
+            }));
+
+            const yAxis = chart.yAxes.push(am5xy.ValueAxis.new(root, {
+                min: 0,
+                renderer: am5xy.AxisRendererY.new(root, {}),
+            }));
+
+            const crearSerie = (name, field, colorHex) => {
+                const color = am5.color(colorHex);
+                const serie = chart.series.push(am5xy.ColumnSeries.new(root, {
+                    name,
+                    xAxis,
+                    yAxis,
+                    stacked: true,
+                    valueYField: field,
+                    categoryXField: 'mes',
+                    tooltip: am5.Tooltip.new(root, {
+                        labelText: '[bold]{name}[/]\n{categoryX}: {valueY.formatNumber("#,##0.00")} h',
+                    }),
+                }));
+                serie.columns.template.setAll({
+                    fill: color,
+                    stroke: color,
+                    width: am5.percent(88),
                 });
+                return serie;
+            };
+
+            const serieUptime = crearSerie('Uptime', 'uptime', '#22c55e');
+            let serieTm = null;
+            if (codigoSeleccionado) {
+                serieTm = crearSerie(`TM ${codigoSeleccionado}`, 'tmSeleccionado', '#f97316');
             }
+            const serieOtros = crearSerie('Otros TM', 'otrosTm', '#6b7280');
 
-            datasets.push({
-                label: 'Otros TM',
-                codigoTM: null,
-                data: restoPorMes,
-                stack: 'tiempo',
-                backgroundColor: 'rgba(107, 114, 128, 0.72)',
-                borderColor: '#ffffff',
-                borderWidth: 2,
-                borderSkipped: false,
+            xAxis.data.setAll(data);
+            serieUptime.data.setAll(data);
+            if (serieTm) serieTm.data.setAll(data);
+            serieOtros.data.setAll(data);
+
+            const legend = chart.children.push(am5.Legend.new(root, {
+                centerX: am5.p50,
+                x: am5.p50,
+            }));
+            const legendData = [serieUptime, ...(serieTm ? [serieTm] : []), serieOtros];
+            legend.data.setAll(legendData);
+
+            const exporting = am5plugins_exporting.Exporting.new(root, {
+                filePrefix: 'uptime_vs_downtime',
+                pngOptions: { quality: 1 },
             });
 
-            this.charts.uptimeVsDowntime = new Chart(ctx, {
-                type: 'bar',
-                data: {
-                    labels: meses.map(mes => mes.nombreMes),
-                    datasets,
+            this.charts.uptimeVsDowntime = {
+                root,
+                hostEl: host,
+                exporting,
+                destroy() {
+                    if (exporting && typeof exporting.dispose === 'function') exporting.dispose();
+                    if (root && typeof root.dispose === 'function') root.dispose();
+                    if (host) host.innerHTML = '';
                 },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    animation: false,
-                    scales: {
-                        x: {
-                            stacked: true,
-                            title: { display: true, text: 'Mes' },
-                        },
-                        y: {
-                            stacked: true,
-                            beginAtZero: true,
-                            title: { display: true, text: 'Horas por mes' },
-                        },
-                    },
-                    plugins: {
-                        tooltip: {
-                            callbacks: {
-                                label: (ctx) => `${ctx.dataset.label}: ${Number(ctx.raw).toFixed(2)} h`,
-                            },
-                        },
-                        legend: {
-                            labels: { color: '#333' },
-                            onClick: (event, legendItem) => {
-                                if (!legendItem || legendItem.text === 'Uptime') return;
-                                const dataset = event?.chart?.data?.datasets?.[legendItem.datasetIndex];
-                                if (!dataset || !dataset.codigoTM) return;
-                                this.seleccionarCodigoEstadisticas(dataset.codigoTM);
-                            },
-                        },
-                    },
-                    onClick: (event, elements, chart) => {
-                        if (!elements || elements.length === 0) return;
-                        const elemento = elements[0];
-                        const dataset = chart.data.datasets[elemento.datasetIndex];
-                        if (!dataset || !dataset.codigoTM) return;
-                        this.seleccionarCodigoEstadisticas(dataset.codigoTM);
-                    },
-                },
-            });
+            };
 
             const botonDescargaUptimeVsDowntime = document.getElementById('descargar-uptime-vs-downtime');
             if (botonDescargaUptimeVsDowntime) {
-                botonDescargaUptimeVsDowntime.onclick = () => {
+                botonDescargaUptimeVsDowntime.onclick = async () => {
                     const titulo = this.tituloGrafica('tendencia', this.tituloUptimeReincidencia());
-                    this.descargarGraficoConTitulo(this.charts.uptimeVsDowntime, 'uptime_vs_downtime.png', titulo);
+                    const dataUri = await this.obtenerDataUriDesdeExporting(this.charts.uptimeVsDowntime.exporting, host, 'png');
+                    this.descargarDataUriConTitulo(dataUri, 'uptime_vs_downtime.png', titulo);
                 };
             }
         },
@@ -2071,51 +4899,122 @@ function dashboard() {
         async dibujarPonderacion(datos) {
             if (this.charts.ponderacion) this.charts.ponderacion.destroy();
 
-            await this.esperarCanvasListo('chart-ponderacion');
-            const ctx = this.getCanvasContext('chart-ponderacion');
-            if (!ctx) return;
+            await this.esperarRender();
+            const contenedor = document.getElementById('chart-ponderacion');
+            if (!contenedor) return;
 
-            this.charts.ponderacion = new Chart(ctx, {
-                type: 'bar',
-                data: {
-                    labels: datos.map(d => `${d.Planta} - ${d.Equipo}`),
-                    datasets: [{
-                        label: 'Ponderación',
-                        data: datos.map(d => d.Ponderacion),
-                        backgroundColor: '#f08080',
-                    }],
-                },
-                options: {
-                    indexAxis: 'y',
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    animation: false,
-                    scales: {
-                        x: {
-                            title: { display: true, text: 'Ponderacion (indice)' },
-                        },
-                        y: {
-                            title: { display: true, text: 'Equipo' },
-                        },
-                    },
-                    onClick: (event, elements) => {
-                        if (elements.length === 0) return;
-                        const idx = elements[0].index;
-                        const equipo = datos[idx];
-                        this.filtros.planta = equipo.Planta || '';
-                        this.filtros.equipo = equipo.Equipo || '';
-                        this.seleccion.planta = equipo.Planta || null;
-                        this.seleccion.equipo = equipo.Equipo || null;
-                        this.sincronizarCodigoSeleccionado('', '');
-                        this.seleccionarVista('riesgo');
-                    },
-                },
+            const data = [...(Array.isArray(datos) ? datos : [])]
+                .sort((a, b) => Number(b?.Ponderacion || 0) - Number(a?.Ponderacion || 0))
+                .slice(0, 20)
+                .map((d) => ({
+                    equipoEtiqueta: `${d.Planta} - ${d.Mini || ''} - ${d.Equipo}`,
+                    ponderacion: Number(d.Ponderacion || 0),
+                    Planta: d.Planta || '',
+                    Equipo: d.Equipo || '',
+                }));
+
+            const alturaGrafica = Math.max(520, (data.length * 22) + 140);
+            contenedor.style.setProperty('height', `${alturaGrafica}px`, 'important');
+            contenedor.style.setProperty('min-height', `${alturaGrafica}px`, 'important');
+            contenedor.style.setProperty('max-height', 'none', 'important');
+
+            contenedor.innerHTML = '';
+            const host = document.createElement('div');
+            host.style.width = '100%';
+            host.style.height = '100%';
+            contenedor.appendChild(host);
+
+            const root = am5.Root.new(host);
+            root.setThemes([am5themes_Animated.new(root)]);
+
+            const chart = root.container.children.push(am5xy.XYChart.new(root, {
+                panX: false,
+                panY: true,
+                wheelY: 'none',
+                wheelX: 'none',
+                layout: root.verticalLayout,
+            }));
+
+            const yRenderer = am5xy.AxisRendererY.new(root, {
+                minGridDistance: 10,
             });
+            const yAxis = chart.yAxes.push(am5xy.CategoryAxis.new(root, {
+                categoryField: 'equipoEtiqueta',
+                renderer: yRenderer,
+            }));
+            yAxis.get('renderer').set('inversed', true);
+            yRenderer.labels.template.setAll({
+                fontSize: 9,
+                oversizedBehavior: 'truncate',
+                maxWidth: 380,
+            });
+
+            const xAxis = chart.xAxes.push(am5xy.ValueAxis.new(root, {
+                min: 0,
+                renderer: am5xy.AxisRendererX.new(root, {}),
+            }));
+
+            const series = chart.series.push(am5xy.ColumnSeries.new(root, {
+                name: 'Ponderación',
+                xAxis,
+                yAxis,
+                valueXField: 'ponderacion',
+                categoryYField: 'equipoEtiqueta',
+                tooltip: am5.Tooltip.new(root, {
+                    labelText: '[bold]{categoryY}[/]\nPonderación: {valueX.formatNumber("#,##0.00")}',
+                }),
+            }));
+
+            const colorBarra = am5.color(0xf08080);
+            series.columns.template.setAll({
+                fill: colorBarra,
+                stroke: colorBarra,
+                height: am5.percent(68),
+                cursorOverStyle: 'pointer',
+            });
+
+            yAxis.data.setAll(data);
+            series.data.setAll(data);
+
+            series.columns.template.events.on('click', (ev) => {
+                const dataItem = ev?.target?.dataItem;
+                const equipo = dataItem?.dataContext;
+                if (!equipo) return;
+                this.filtros.planta = equipo.Planta || '';
+                this.filtros.equipo = equipo.Equipo || '';
+                // Evita arrastrar codigos TM de otra vista que vacien la consulta de riesgo.
+                this.filtros.codigos = [];
+                this.filtros.codigosRiesgo = [];
+                this.seleccion.planta = equipo.Planta || null;
+                this.seleccion.equipo = equipo.Equipo || null;
+                this.seleccion.codigo = null;
+                this.seleccion.descripcion = null;
+                this.sincronizarCodigoSeleccionado('', '');
+                this.seleccionarVista('riesgo');
+            });
+
+            const exporting = am5plugins_exporting.Exporting.new(root, {
+                filePrefix: 'grafico_ponderacion',
+                pngOptions: { quality: 1 },
+            });
+
+            this.charts.ponderacion = {
+                root,
+                hostEl: host,
+                exporting,
+                destroy() {
+                    if (exporting && typeof exporting.dispose === 'function') exporting.dispose();
+                    if (root && typeof root.dispose === 'function') root.dispose();
+                    if (host) host.innerHTML = '';
+                },
+            };
+
             const botonDescarga = document.getElementById("descargar-ponderacion");
             if(botonDescarga) {
-                botonDescarga.onclick = () => {
+                botonDescarga.onclick = async () => {
                     const titulo = this.tituloGrafica('ponderacion', 'Top de equipos de tiempos muertos');
-                    this.descargarGraficoConTitulo(this.charts.ponderacion, 'grafico_ponderacion.png', titulo);
+                    const dataUri = await this.obtenerDataUriDesdeExporting(this.charts.ponderacion.exporting, host, 'png');
+                    this.descargarDataUriConTitulo(dataUri, 'grafico_ponderacion.png', titulo);
                 };
             }
         },
@@ -2130,16 +5029,7 @@ function dashboard() {
                 await this.cargarOpcionesEquipos();
             }
 
-            if (nuevoPaso === 2) {
-                await this.cargarRiesgo();
-            } else if (nuevoPaso === 3) {
-                await Promise.all([
-                    this.cargarTendencia(),
-                    this.cargarUptimeVsDowntime(),
-                ]);
-            } else if (nuevoPaso === 4) {
-                await this.cargarEstadisticas();
-            }
+            await this.cargarVistaActual();
         },
 
         async volverA(paso) {
@@ -2148,8 +5038,18 @@ function dashboard() {
 
         async cargarRiesgo(sincronizarDrilldown = true) {
             if (!this.filtros.planta || !this.filtros.equipo) {
-                this.mensajeVista = 'En Riesgo debes seleccionar una planta y un equipo.';
+                const sinEquiposDisponibles = !this.filtros.equipo
+                    && Array.isArray(this.opcionesEquipos)
+                    && this.opcionesEquipos.length === 0;
+
+                this.mensajeVista = sinEquiposDisponibles
+                    ? 'No hay equipos disponibles para los filtros seleccionados en ese rango de fechas.'
+                    : 'En Riesgo debes seleccionar una planta y un equipo.';
                 this.datosRiesgo = [];
+                if (this.charts.riesgo) {
+                    this.charts.riesgo.destroy();
+                    this.charts.riesgo = null;
+                }
                 return;
             }
 
@@ -2178,16 +5078,27 @@ function dashboard() {
                 const lista = Array.isArray(data) ? data : [];
                 this.datosRiesgo = lista;
 
+                if (lista.length === 0) {
+                    this.mensajeVista = 'No hay datos de riesgo para los filtros seleccionados.';
+                    if (this.charts.riesgo) {
+                        this.charts.riesgo.destroy();
+                        this.charts.riesgo = null;
+                    }
+                    return;
+                }
+
+                this.mensajeVista = '';
+
                 const codigosDelDrillDown = [...new Set(lista.map(fila => fila.Codigo).filter(Boolean))];
 
                 if (sincronizarDrilldown) {
                     this.filtros.codigos = [...codigosDelDrillDown];
                     const primero = this.filtros.codigos[0] || '';
-                    const descripcion = primero ? (this.opcionesCodigos.find(item => item.Codigo === primero)?.Descripcion || '') : '';
-                    this.filtros.codigo = primero ? `${primero}|${descripcion}` : '';
-                    this.filtros.descripcion = descripcion;
+                    const descripcionPrincipal = primero ? (this.opcionesCodigos.find(item => item.Codigo === primero)?.Descripcion || '') : '';
+                    this.filtros.codigo = primero ? `${primero}|${descripcionPrincipal}` : '';
+                    this.filtros.descripcion = descripcionPrincipal;
                     this.seleccion.codigo = primero || null;
-                    this.seleccion.descripcion = descripcion || null;
+                    this.seleccion.descripcion = descripcionPrincipal || null;
                 }
 
                 await this.dibujarRiesgo(lista);
@@ -2200,134 +5111,145 @@ function dashboard() {
         async dibujarRiesgo(datos) {
             if (this.charts.riesgo) this.charts.riesgo.destroy();
 
-            await this.esperarCanvasListo('chart-riesgo');
-            const ctx = this.getCanvasContext('chart-riesgo');
-            if (!ctx) return;
+            await this.esperarRender();
+            const contenedor = document.getElementById('chart-riesgo');
+            if (!contenedor) return;
+            contenedor.innerHTML = '';
+            const host = contenedor;
 
-            const fondoRiesgo = {
-                id: 'fondoRiesgo',
-                beforeDatasetsDraw(chart) {
-                    const {ctx, chartArea} = chart;
-                    if (!chartArea) return;
+            const scatterData = (Array.isArray(datos) ? datos : []).map((d, indice) => ({
+                x: Number(d?.TotalHoras ?? 0),
+                y: Number(d?.TotalEventos ?? 0),
+                indice: indice + 1,
+                codigo: d?.Codigo,
+                descripcion: d?.Descripcion,
+            })).filter((punto) => Number.isFinite(punto.x) && Number.isFinite(punto.y));
 
-                    const width = chartArea.right - chartArea.left;
-                    const height = chartArea.bottom - chartArea.top;
-                    const cols = 5;
-                    const rows = 5;
-                    const cellWidth = width / cols;
-                    const cellHeight = height / rows;
+            if (scatterData.length === 0) {
+                this.mensajeVista = 'No hay puntos validos para dibujar la grafica de riesgo.';
+                return;
+            }
 
-                    ctx.save();
-                    ctx.fillStyle = '#ffffff';
-                    ctx.fillRect(chartArea.left, chartArea.top, width, height);
+            const maxX = scatterData.reduce((m, p) => Math.max(m, Number(p.x || 0)), 0);
+            const maxY = scatterData.reduce((m, p) => Math.max(m, Number(p.y || 0)), 0);
 
-                    for (let fila = 0; fila < rows; fila++) {
-                        for (let columna = 0; columna < cols; columna++) {
-                            const severity = fila + (cols - 1 - columna);
-                            let fill = 'rgba(255, 255, 255, 0.96)';
+            const root = am5.Root.new(host);
+            root.setThemes([am5themes_Animated.new(root)]);
 
-                            if (severity <= 2) {
-                                fill = 'rgba(239, 68, 68, 0.30)';
-                            } else if (severity <= 4) {
-                                fill = 'rgba(251, 191, 36, 0.32)';
-                            }
+            const chart = root.container.children.push(am5xy.XYChart.new(root, {
+                panX: true,
+                panY: true,
+                wheelX: 'none',
+                wheelY: 'none',
+            }));
 
-                            ctx.fillStyle = fill;
-                            ctx.fillRect(
-                                chartArea.left + (columna * cellWidth),
-                                chartArea.top + (fila * cellHeight),
-                                cellWidth,
-                                cellHeight
-                            );
-                        }
-                    }
+            const xAxis = chart.xAxes.push(am5xy.ValueAxis.new(root, {
+                min: 0,
+                max: Math.max(1, maxX * 1.12),
+                strictMinMax: true,
+                extraMax: 0.05,
+                renderer: am5xy.AxisRendererX.new(root, {}),
+            }));
+            const yAxis = chart.yAxes.push(am5xy.ValueAxis.new(root, {
+                min: 0,
+                max: Math.max(1, maxY * 1.12),
+                strictMinMax: true,
+                extraMax: 0.05,
+                renderer: am5xy.AxisRendererY.new(root, {}),
+            }));
 
-                    ctx.strokeStyle = 'rgba(51, 51, 51, 0.28)';
-                    ctx.lineWidth = 1;
-                    for (let linea = 0; linea <= cols; linea++) {
-                        const x = chartArea.left + (linea * cellWidth);
-                        ctx.beginPath();
-                        ctx.moveTo(x, chartArea.top);
-                        ctx.lineTo(x, chartArea.bottom);
-                        ctx.stroke();
-                    }
+            this.agregarFondoCriticidadRiesgo(root, chart, 6);
 
-                    for (let linea = 0; linea <= rows; linea++) {
-                        const y = chartArea.top + (linea * cellHeight);
-                        ctx.beginPath();
-                        ctx.moveTo(chartArea.left, y);
-                        ctx.lineTo(chartArea.right, y);
-                        ctx.stroke();
-                    }
+            const series = chart.series.push(am5xy.LineSeries.new(root, {
+                name: 'TM',
+                xAxis,
+                yAxis,
+                valueXField: 'x',
+                valueYField: 'y',
+                tooltip: am5.Tooltip.new(root, {
+                    labelText: '[bold][{indice}] {codigo}[/]\n{descripcion}\nHoras: {valueX}\nEventos: {valueY}',
+                }),
+            }));
+            series.strokes.template.setAll({
+                visible: false,
+                strokeOpacity: 0,
+            });
+            series.fills.template.setAll({
+                visible: false,
+                fillOpacity: 0,
+            });
+            series.set('minBulletDistance', 0);
 
-                    ctx.strokeRect(chartArea.left, chartArea.top, width, height);
-                    ctx.restore();
+            series.bullets.push((_root, _series, dataItem) => {
+                const marker = am5.Container.new(root, {
+                    width: 20,
+                    height: 20,
+                    centerX: am5.p50,
+                    centerY: am5.p50,
+                });
+                const circle = am5.Circle.new(root, {
+                    radius: 9,
+                    fill: am5.color(0xdc2626),
+                    stroke: am5.color(0x000000),
+                    strokeWidth: 1,
+                    cursorOverStyle: 'pointer',
+                });
+
+                circle.events.on('click', () => {
+                    const punto = dataItem?.dataContext;
+                    if (!punto?.codigo) return;
+                    this.seleccionarCodigoRiesgo(punto.codigo, punto.descripcion || '');
+                });
+
+                const label = am5.Label.new(root, {
+                    text: String(dataItem?.dataContext?.indice ?? ''),
+                    centerX: am5.p50,
+                    centerY: am5.p50,
+                    fill: am5.color(0xffffff),
+                    fontSize: 10,
+                    fontWeight: '700',
+                });
+                marker.children.push(circle);
+                marker.children.push(label);
+
+                return am5.Bullet.new(root, {
+                    sprite: marker,
+                });
+            });
+
+            series.data.setAll(scatterData);
+            chart.set('cursor', am5xy.XYCursor.new(root, {
+                behavior: 'none',
+            }));
+
+            const exporting = am5plugins_exporting.Exporting.new(root, {
+                filePrefix: 'grafico_riesgo',
+                pngOptions: { quality: 1 },
+            });
+
+            this.charts.riesgo = {
+                root,
+                hostEl: host,
+                exporting,
+                destroy() {
+                    if (exporting && typeof exporting.dispose === 'function') exporting.dispose();
+                    if (root && typeof root.dispose === 'function') root.dispose();
+                    if (host) host.innerHTML = '';
                 },
             };
 
-            this.charts.riesgo = new Chart(ctx, {
-                type: 'scatter',
-                plugins: [fondoRiesgo],
-                data: {
-                    datasets: [{
-                        label: 'TM',
-                        data: datos.map(d => ({
-                            x: parseFloat(d.TotalHoras),
-                            y: parseInt(d.TotalEventos),
-                            codigo: d.Codigo,
-                            descripcion: d.Descripcion,
-                        })),
-                        backgroundColor: '#dc2626',
-                        borderColor: '#000000',
-                        pointBackgroundColor: '#dc2626',
-                        pointBorderColor: '#000000',
-                        pointBorderWidth: 1,
-                        pointRadius: 8,
-                        pointHoverRadius: 9,
-                    }],
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    animation: false,
-                    scales: {
-                        x: {
-                            title: {display: true, text: 'Horas de downtime', color: '#333'},
-                            ticks: {color: '#333'},
-                        },
-                        y: {
-                            title: {display: true, text: 'Número de Eventos', color: '#333'},
-                            ticks: {color: '#333'},
-                        },
-                    },
-                    plugins: {
-                        tooltip: {
-                            callbacks: {
-                                label: (ctx) => `${ctx.raw.codigo}: ${ctx.raw.descripcion}`,
-                            },
-                        },
-                        legend: {
-                            labels: {color: '#333'},
-                        },
-                    },
-                    onClick: (event, elements) => {
-                        if (elements.length === 0) return;
-                        const punto = datos[elements[0].index];
-                        this.seleccionarCodigoRiesgo(punto.Codigo, punto.Descripcion);
-                    },
-                },
-            });
-
             const botonDescarga = document.getElementById('descargar-riesgo');
             if (botonDescarga) {
-                botonDescarga.onclick = () => {
+                botonDescarga.onclick = async () => {
                     const titulo = this.tituloGrafica('riesgo', 'Riesgo', { incluirTm: false });
-                    this.descargarGraficoConTitulo(this.charts.riesgo, 'grafico_riesgo.png', titulo);
+                    const dataUri = await this.obtenerDataUriDesdeExporting(this.charts.riesgo.exporting, host, 'png');
+                    this.descargarDataUriConTitulo(dataUri, 'grafico_riesgo.png', titulo);
                 };
             }
         },
 
         async cargarTendencia() {
+            const token = ++this.tendenciaRenderToken;
             const codigoActual = this.obtenerCodigoSeleccionado();
             if (!codigoActual.codigo) {
                 this.mensajeVista = 'Selecciona un código de TM para generar esta gráfica.';
@@ -2337,7 +5259,8 @@ function dashboard() {
             const params = new URLSearchParams({
                 fechaIni: this.filtros.fechaIni,
                 fechaFin: this.filtros.fechaFin,
-                periodo: this.periodoTendencia,
+                // Siempre cargamos granularidad diaria y dejamos que el zoom agrupe a semana/mes.
+                periodo: 'dia',
             });
             if (Array.isArray(this.filtros.codigos) && this.filtros.codigos.length > 0) {
                 params.set('codigo', this.filtros.codigos.join(','));
@@ -2357,8 +5280,12 @@ function dashboard() {
                     console.error('Error del servidor:', data.error);
                     return;
                 }
-                
-                await this.dibujarTendencia(data);
+
+                if (token !== this.tendenciaRenderToken) {
+                    return;
+                }
+
+                await this.dibujarTendenciaAgrupadaPeriodo(data, 'mes', token);
             } catch (err) {
                 console.error('Error cargando tendencia:', err);
                 alert('Error al cargar tendencia. Revisa la consola.');
@@ -2403,56 +5330,220 @@ function dashboard() {
             }
         },
 
-        async dibujarTendencia(datos) {
-            if (this.charts.tendencia) this.charts.tendencia.destroy();
+        async dibujarTendenciaTotal(datos, token = this.tendenciaRenderToken) {
+            if (token !== this.tendenciaRenderToken) return;
+            await this.esperarRender();
+            if (token !== this.tendenciaRenderToken) return;
 
-            await this.esperarCanvasListo('chart-tendencia');
-            const ctx = this.getCanvasContext('chart-tendencia');
-            if (!ctx) return;
+            const contenedor = document.getElementById('chart-tendencia-total');
+            if (!contenedor) return;
 
-            const codigoActual = this.obtenerCodigoSeleccionado();
-            const periodoTexto = this.periodoTendencia === 'dia'
-                ? 'Día'
-                : (this.periodoTendencia === 'semana' ? 'Semana' : 'Mes');
+            const tendenciaTotal = this.normalizarDatosTendenciaTotal(datos);
+            if (!Array.isArray(tendenciaTotal.series) || tendenciaTotal.series.length === 0) {
+                return;
+            }
 
-            const etiquetas = datos.map(d => d.EtiquetaPeriodo ?? d.NombreMes ?? d.ClavePeriodo ?? '');
-            const valores = datos.map(d => Number(d.TotalHoras ?? 0));
+            let refs = null;
+            let ultimoError = null;
 
-            this.charts.tendencia = new Chart(ctx, {
-                type: 'bar',
-                data: {
-                    labels: etiquetas,
-                    datasets: [{
-                        label: `Downtime - ${codigoActual.codigo}${codigoActual.descripcion ? ' - ' + codigoActual.descripcion : ''}`,
-                        data: valores,
-                        backgroundColor: '#3498db',
-                    }],
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    animation: false,
-                    scales: {
-                        x: {
-                            title: {display: true, text: periodoTexto},
-                        },
-                        y: {
-                            beginAtZero: true,
-                            title: {display: true, text: 'Horas de downtime'},
-                        },
-                    },
-                },
+            for (let intento = 0; intento < 4; intento++) {
+                try {
+                    refs = this.asegurarRootTendenciaTotal(contenedor);
+                    break;
+                } catch (err){
+                    ultimoError = err;
+                    await this.esperarRender();
+                    if (token !== this.tendenciaRenderToken) return;
+                }
+            }
+            if (!refs) {
+                console.warn('No se pudo inicializar tendencia total:', ultimoError);
+                return;
+            }
+            const { root, chart, xAxis, yAxis } = refs;
+
+            while (chart.series.length > 0) {
+                const serie = chart.series.getIndex(0);
+                chart.series.removeValue(serie);
+                serie.dispose();
+            }
+
+            const serieTotal = chart.series.push(am5xy.LineSeries.new(root, {
+                name: 'total TM',
+                xAxis,
+                yAxis,
+                valueYField: 'totalHoras',
+                valueXField: 'fechaTs',
+                valueYGrouped: 'sum',
+                tooltip: am5.Tooltip.new(root, {
+                    labelText: '[bold]Total TM[/]\n{valueX.formatDate("dd/MM/yyyy")}\nHoras: {valueY.formatNumber("#,##0.00")} h',
+                }),
+            }));
+
+            serieTotal.strokes.template.setAll({
+                strokeWidth: 3,
+                strokeOpacity: 1,
             });
 
-            const botonDescarga = document.getElementById('descargar-tendencia');
+            serieTotal.fills.template.setAll({
+                visible: false,
+                fillOpacity: 0,
+            });
+
+            serieTotal.setAll({
+                stroke: am5.color(0x0f766e),
+                fill: am5.color(0x0f766e),
+            });
+
+            serieTotal.data.setAll(tendenciaTotal.series);
+            serieTotal.appear(450);
+            chart.appear(600, 100);
+
+            const botonDescarga = document.getElementById('descargar-tendencia-total');
             if (botonDescarga) {
-                botonDescarga.onclick = () => {
-                    const titulo = this.tituloGrafica('tendencia', `Tendencia por ${periodoTexto}`);
-                    this.descargarGraficoConTitulo(this.charts.tendencia, 'grafico_tendencia.png', titulo);
+                botonDescarga.onclick = async () => {
+                    const titulo = this.tituloGrafica('tendencia', 'Tendencia total de TM (zoom para ver mes/semana/dia)');
+                    const contenedor = document.getElementById('chart-tendencia-total');
+                    const host = contenedor?.querySelector?.('.tendencia-amcharts-host-total') || contenedor;
+                    const dataUri = await this.obtenerDataUriDesdeExporting(this.tendenciaTotalAmchartsExporting, host, 'png');
+                    this.descargarDataUriConTitulo(dataUri, 'grafico_tendencia_total.png', titulo);
                 };
             }
         },
 
+        async dibujarTendenciaAgrupadaPeriodo(datos, periodo, token = this.tendenciaRenderToken) {
+            if (token !== this.tendenciaRenderToken) return;
+            await this.esperarRender();
+            if (token !== this.tendenciaRenderToken) return;
+
+            const contenedor = document.getElementById(`chart-tendencia-${periodo}`);
+            if (!contenedor) return;
+
+            this.disposeTendenciaPeriodo(periodo);
+
+            const host = this.obtenerHostTendenciaPeriodo(contenedor, periodo);
+            if (!(host instanceof Element)) return;
+
+            const root = am5.Root.new(host);
+            const refs = periodo === 'mes'
+                ? this.construirGraficaTendenciaModalStackedAreaAmcharts(root, host, datos)
+                : this.construirGraficaTendenciaAgrupadaAmcharts(root, host, datos, periodo);
+            if (!refs) {
+                root.dispose();
+                return;
+            }
+
+            this.tendenciaPeriodoAmcharts[periodo] = { ...refs, exporting: null };
+        },
+
+        async dibujarTendencia(datos, token = this.tendenciaRenderToken) {
+            if (token !== this.tendenciaRenderToken) return;
+            await this.esperarRender();
+
+            if (token !== this.tendenciaRenderToken) return;
+
+            const contenedor = document.getElementById('chart-tendencia');
+            if (!contenedor) return;
+
+            const tendenciaNormalizada = this.normalizarDatosTendenciaPorFormato(datos);
+            if (tendenciaNormalizada.series.length === 0 || tendenciaNormalizada.formatos.length === 0) {
+                this.disposeTendenciaAmcharts();
+                return;
+            }
+
+            if (token !== this.tendenciaRenderToken) return;
+
+            let refs = null;
+            let ultimoError = null;
+
+            for (let intento = 0; intento < 4; intento++) {
+                try {
+                    refs = this.asegurarRootTendencia(contenedor);
+                    break;
+                } catch (err) {
+                    ultimoError = err;
+                    const mensaje = String(err?.message || err || '');
+
+                    if (mensaje.includes('Root de tendencia en limpieza')) {
+                        const liberado = await this.esperarLiberacionRootTendencia(contenedor, 10);
+                        if (!liberado) {
+                            continue;
+                        }
+                    } else {
+                        this.disposeTendenciaAmcharts();
+                        await this.esperarRender();
+                    }
+
+                    if (token !== this.tendenciaRenderToken) return;
+                }
+            }
+
+            if (!refs) {
+                console.warn('No se pudo inicializar tendencia despues de reintentos:', ultimoError);
+                return;
+            }
+
+            const { root, chart, xAxis, yAxis, legend } = refs;
+
+            while (chart.series.length > 0) {
+                const serie = chart.series.getIndex(0);
+                chart.series.removeValue(serie);
+                serie.dispose();
+            }
+            legend.data.setAll([]);
+            xAxis.setAll({ start: 0, end: 1 });
+
+            for (const [indice, formato] of tendenciaNormalizada.formatos.entries()) {
+                const colorHex = this.getColorFormatoPorIndice(indice);
+
+                const dataFormato = tendenciaNormalizada.series.map((fila) => ({
+                    fechaTs: Number(fila.fechaTs),
+                    valor: Number(fila[formato] || 0),
+                    totalPeriodo: Number(fila.totalHorasPeriodo || 0),
+                    participacion: Number(fila.totalHorasPeriodo || 0) > 0
+                        ? (Number(fila[formato] || 0) / Number(fila.totalHorasPeriodo || 0)) * 100
+                        : 0,
+                })).filter((fila) => Number.isFinite(fila.fechaTs) && fila.fechaTs > 0);
+
+                const series = chart.series.push(am5xy.ColumnSeries.new(root, {
+                    name: `Formato ${formato}`,
+                    xAxis,
+                    yAxis,
+                    valueYField: 'valor',
+                    valueXField: 'fechaTs',
+                    valueYGrouped: 'sum',
+                    stacked: true,
+                    tooltip: am5.Tooltip.new(root, {
+                        labelText: '[bold]{name}[/]\n{valueX.formatDate("dd/MM/yyyy")}\nHoras: {valueY.formatNumber("#,##0.00")} h\nParticipacion: {participacion.formatNumber("#,##0.0")}%\nTotal periodo: {totalPeriodo.formatNumber("#,##0.00")} h',
+                    }),
+                }));
+
+                series.columns.template.setAll({ width: am5.percent(92), strokeWidth: 1 });
+
+                if (typeof colorHex === 'string' && colorHex.startsWith('#')) {
+                    const c = am5.color(colorHex);
+                    series.setAll({ stroke: c, fill: c });
+                }
+
+                series.data.setAll(dataFormato);
+                legend.data.push(series);
+                series.appear(450);
+            }
+            const legendLayout = legend.get('layout');
+            this.ajustarLegendTendenciaResponsive(chart, legend, legendLayout, tendenciaNormalizada.formatos.length);
+            chart.appear(600, 100);
+
+            const botonDescarga = document.getElementById('descargar-tendencia');
+            if (botonDescarga) {
+                botonDescarga.onclick = async () => {
+                    const titulo = this.tituloGrafica('tendencia', 'Tendencia por formato (zoom mes/semana/dia)');
+                    const contenedor = document.getElementById('chart-tendencia');
+                    const host = contenedor?.querySelector?.('.tendencia-amcharts-host') || contenedor;
+                    const dataUri = await this.obtenerDataUriDesdeExporting(this.tendenciaAmchartsExporting, host, 'png');
+                    this.descargarDataUriConTitulo(dataUri, 'grafico_tendencia.png', titulo);
+                };
+            }
+        },
     
         async cargarEstadisticas() {
             const codigoActual = this.obtenerCodigoSeleccionado();
