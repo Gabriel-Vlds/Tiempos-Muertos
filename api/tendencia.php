@@ -7,6 +7,7 @@ require __DIR__ . '/../includes/helpers.php';
 try {
     $pdo = getDB();
 
+    // Helper común de filtros (similares: riesgo.php, uptime_vs_downtime.php).
     // Usa filtros comunes para mantener coherencia entre gráficas.
     $filtros = tmConstruirFiltrosTmDesdeRequest();
     $periodo = strtolower(trim((string)(getParam('periodo', 'mes'))));
@@ -15,8 +16,10 @@ try {
         $periodo = 'mes';
     }
 
+    // Selecciona la granularidad temporal sin duplicar endpoint.
     switch ($periodo) {
         case 'dia':
+            // Día: mantiene precisión máxima para ventanas cortas.
             $sql = "
                 SELECT
                     DATE(Fecha) AS ClavePeriodo,
@@ -33,6 +36,7 @@ try {
             break;
 
         case 'semana':
+            // Semana ISO: útil para suavizar ruido diario.
             $sql = "
                 SELECT
                     YEARWEEK(Fecha, 1) AS ClavePeriodo,
@@ -50,6 +54,7 @@ try {
 
         case 'mes':
         default:
+            // Mes: vista ejecutiva de evolución acumulada.
             $sql = "
                 SELECT
                     CONCAT(YEAR(MIN(Fecha)), '-', LPAD(MONTH(MIN(Fecha)), 2, '0')) AS ClavePeriodo,

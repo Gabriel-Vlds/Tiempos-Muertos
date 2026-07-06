@@ -7,6 +7,7 @@ require __DIR__ . '/../includes/stats.php';
    Entrega distribución para análisis de reincidencia y disponibilidad. */
 try {
 	$pdo = getDB();
+	// Filtro común (similares: estadisticas_downtime.php, riesgo.php, tendencia.php).
 	// Mantiene mismos filtros que downtime para comparación equivalente.
 	$filtros = tmConstruirFiltrosTmDesdeRequest();
 
@@ -23,6 +24,7 @@ try {
 
 	$valores = array_map(fn($row) => (float)$row['Uptime'], $stmt->fetchAll(PDO::FETCH_ASSOC));
 
+	// Helper analítico compartido (similar: aplicarPonderacion para ranking).
 	// Reusa cálculo común para preservar reglas estadísticas en toda la app.
 	$histograma = calcularHistograma($valores);
 	jsonResponse($histograma);

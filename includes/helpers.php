@@ -3,6 +3,7 @@
 /* == Respuestas HTTP y parámetros ==
    Centraliza respuestas, lectura de inputs y validación de fechas. */
 function jsonResponse($data, int $status = 200): void {
+    // Helper base de salida HTTP (similares: jsonError como envoltorio de error).
     http_response_code($status);
     header('Content-Type: application/json; charset=utf8');
     echo json_encode($data, JSON_UNESCAPED_UNICODE);
@@ -15,6 +16,7 @@ function jsonError(string $message, int $status = 400): void {
 }
 
 function getParam(string $name, $default = null) {
+    // Helper de entrada simple (similares: requireParams y obtenerRangoFechasRequerido).
     // Lee un parámetro desde GET o POST sin repetir lógica.
     return $_GET[$name] ?? $_POST[$name] ?? $default;
 }
@@ -39,6 +41,7 @@ function requireParams(array $nombres): array {
 }
 
 function obtenerRangoFechasRequerido(): array {
+    // Helper principal de rango (similares: agregarFiltroFecha para aplicar el rango en SQL).
     $params = requireParams(['fechaIni', 'fechaFin']);
 
     if (!validarFecha($params['fechaIni']) || !validarFecha($params['fechaFin'])) {
@@ -118,6 +121,7 @@ function tmRestringirSoloDesarrollo(string $mensaje = 'Endpoint disponible solo 
 /* Normaliza texto escalar o lista a string limpio.
     Unifica entradas para filtros y reduce diferencias de formato. */
 function tmNormalizarTexto($valor): string {
+    // Helper principal de saneado textual (similares: tmNormalizarLista, tmLimpiarCodigo).
     if (is_array($valor)) {
         $valor = implode(',', array_map(static fn($item): string => trim((string)$item), $valor));
     }
@@ -127,6 +131,7 @@ function tmNormalizarTexto($valor): string {
 /* Convierte entrada CSV/array a lista depurada.
     Permite construir filtros IN sin valores vacíos o ruido. */
 function tmNormalizarLista($valor): array {
+    // Normaliza CSV/array reutilizando tmNormalizarTexto en cada elemento.
     if (is_array($valor)) {
         $items = $valor;
     } else {
@@ -143,6 +148,7 @@ function tmNormalizarLista($valor): array {
 /* Limpia el código TM removiendo sufijo descriptivo "|...".
     Asegura comparación correcta contra la columna Codigo. */
 function tmLimpiarCodigo($codigo): string {
+    // Extrae solo el código base cuando llega como "CODIGO|Descripcion".
     $codigoLimpio = tmNormalizarTexto($codigo);
     $posSeparador = strpos($codigoLimpio, '|');
     if ($posSeparador !== false) {
@@ -154,6 +160,8 @@ function tmLimpiarCodigo($codigo): string {
 /* Construye WHERE y parámetros PDO desde request estándar.
     Permite omitir filtro de código para comparativas globales. */
 function tmConstruirFiltrosTmDesdeRequest(array $columnas = [], bool $incluirCodigo = true): array {
+    // Helper principal de SQL dinámico (similares: agregarFiltroFecha y tmNormalizarLista).
+    // Devuelve where + params para preparar consultas sin concatenar valores crudos.
     [$fechaIni, $fechaFin] = obtenerRangoFechasRequerido();
 
     $campoFecha = $columnas['fecha'] ?? 'Fecha';
@@ -161,6 +169,7 @@ function tmConstruirFiltrosTmDesdeRequest(array $columnas = [], bool $incluirCod
     $campoMini = $columnas['mini'] ?? 'Mini';
     $campoEquipo = $columnas['equipo'] ?? 'Equipo';
     $campoProgramado = $columnas['programado'] ?? 'Programado';
+    $campoAsignacion = $columnas['asignacion'] ?? 'Asignacion';
     $campoCodigo = $columnas['codigo'] ?? 'Codigo';
 
     $condiciones = [];
@@ -173,6 +182,7 @@ function tmConstruirFiltrosTmDesdeRequest(array $columnas = [], bool $incluirCod
     $mini = tmNormalizarTexto(getParam('mini', ''));
     $equipo = tmNormalizarTexto(getParam('equipo', ''));
     $programado = tmNormalizarTexto(getParam('programado', ''));
+    $asignacion = tmNormalizarTexto(getParam('asignacion', ''));
     $codigo = tmNormalizarTexto(getParam('codigo', ''));
 
     if ($planta !== '') {
@@ -193,6 +203,11 @@ function tmConstruirFiltrosTmDesdeRequest(array $columnas = [], bool $incluirCod
     if ($programado !== '') {
         $condiciones[] = $campoProgramado . ' = :programado';
         $params[':programado'] = $programado;
+    }
+
+    if ($asignacion !== '') {
+        $condiciones[] = $campoAsignacion . ' = :asignacion';
+        $params[':asignacion'] = $asignacion;
     }
 
     if ($incluirCodigo && $codigo !== '') {

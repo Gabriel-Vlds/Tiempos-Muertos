@@ -7,6 +7,7 @@ require __DIR__ . '/../includes/helpers.php';
 try {
     $pdo = getDB();
 
+    // Patrón de filtros opcionales (similares: opciones_codigos.php, opciones_minis.php, opciones_asignaciones.php).
     // Construye filtros opcionales para limitar el catálogo de equipos.
     $condiciones = [];
     $valores = [];
@@ -16,6 +17,7 @@ try {
     $fechaIni = trim((string)(getParam('fechaIni', '')));
     $fechaFin = trim((string)(getParam('fechaFin', '')));
     $programado = trim((string)(getParam('programado', '')));
+    $asignacion = trim((string)(getParam('asignacion', '')));
 
     if ($planta !== '') {
         $condiciones[] = 'Planta = :planta';
@@ -29,6 +31,10 @@ try {
         $condiciones[] = 'Programado = :programado';
         $valores[':programado'] = $programado;
     }
+    if ($asignacion !== '') {
+        $condiciones[] = 'Asignacion = :asignacion';
+        $valores[':asignacion'] = $asignacion;
+    }
     if ($fechaIni !== '' && $fechaFin !== '' && validarFecha($fechaIni) && validarFecha($fechaFin)) {
         $condiciones[] = 'Fecha BETWEEN :fechaIni AND :fechaFin';
         $valores[':fechaIni'] = $fechaIni;
@@ -37,7 +43,7 @@ try {
 
     $where = count($condiciones) ? ('WHERE ' . implode(' AND ', $condiciones)) : '';
 
-    // Usa DISTINCT para evitar duplicados por registros históricos.
+    // DISTINCT evita equipos repetidos en el dropdown.
     $sql = "SELECT DISTINCT Equipo FROM tm_uptime $where ORDER BY Equipo";
     $stmt = $pdo->prepare($sql);
     $stmt->execute($valores);

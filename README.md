@@ -16,11 +16,12 @@ La aplicación funciona como un panel de análisis con navegación progresiva: c
 2. **Riesgo por Código de Falla** (Paso 2)
    - Muestra la dispersión de los tipos de falla (códigos TM) de un equipo.
    - Utiliza un plano cartesiano donde el eje horizontal es el tiempo perdido y el vertical es la cantidad de incidencias.
+  - Permite seleccionar un código desde la tabla índice o desde el punto de la gráfica para continuar el drill-down.
    - Los cuadrantes superiores derechos indican las fallas que requieren atención inmediata.
 
 3. **Tendencia y Comparación** (Paso 3)
-   - Analiza la evolución temporal de un problema específico.
-   - Compara el tiempo operativo (Uptime) contra el tiempo de falla (Downtime) de forma apilada.
+  - Analiza la evolución temporal de un problema específico por **mes, semana o día**.
+  - Compara el tiempo operativo (Uptime) contra el tiempo de falla (Downtime) en periodos equivalentes.
    - Ayuda a identificar patrones estacionales o degradación de equipos.
 
 4. **Estadísticas Detalladas** (Paso 4)
@@ -75,7 +76,9 @@ tiempos_muertos/
 │   ├── exportar_reporte.php    Generación de reporte PDF (TCPDF)
 │   ├── opciones_codigos.php    Catálogo de códigos TM para filtros
 │   ├── opciones_equipos.php    Catálogo de equipos para filtros
-│   └── opciones_minis.php      Catálogo de sub-plantas para filtros
+│   ├── opciones_asignaciones.php Catálogo de asignaciones para filtros
+│   ├── opciones_minis.php      Catálogo de sub-plantas para filtros
+│   └── prueba_reporte.php      Endpoint de prueba PDF (solo desarrollo)
 ├── assets/
 │   ├── css/
 │   │   └── styles.css          Estilos del dashboard
@@ -161,7 +164,8 @@ Series temporales de horas por código, agrupadas por día, semana o mes.
 ```
 
 ### GET /api/uptime_vs_downtime.php
-Comparación de uptime vs downtime por mes.
+Serie base de horas por fecha y código para comparación uptime vs downtime.
+El frontend agrega esta serie por mes/semana/día según la vista activa.
 
 **Parámetros:**
 - `planta`, `mini`, `equipo`: Ubicación del equipo
@@ -171,8 +175,7 @@ Comparación de uptime vs downtime por mes.
 ```json
 [
   {
-    "Mes": 1,
-    "NombreMes": "Jan",
+    "Fecha": "2025-01-15",
     "Codigo": "D202",
     "TotalHoras": 12.13
   }
@@ -202,30 +205,28 @@ Histograma de distribución de downtime.
 ### GET /api/estadisticas_uptime.php
 Histograma de distribución de uptime. Misma estructura que estadisticas_downtime.php.
 
-### GET /api/exportar_excel.php
+### POST /api/exportar_excel.php
 Exporta a un archivo CSV multi-sección compatible con Excel.
 
 **Parámetros:**
-- `vista`: `ponderacion`, `riesgo`, `tendencia`, `uptime_vs_downtime`, `estadisticas_downtime` o `estadisticas_uptime`
-- `codigo`: Uno o más códigos separados por coma para secciones de `riesgo` y `estadisticas`
-- Los demás filtros son los mismos que usa el endpoint JSON correspondiente a esa vista
+- `csrf_token`: Token CSRF de sesión
+- `payload`: JSON del contrato unificado de exportación (secciones, filtros y orden)
 
 **Notas:**
 - El archivo se descarga como `.csv` con separador `;` y BOM UTF-8 para que Excel lo abra correctamente.
-- Los números decimales usan coma decimal para locales ES.
+- Los números decimales se redondean para mantener consistencia tabular.
 - Genera una sección separada por cada código cuando se pasan múltiples valores.
 
-### GET /api/exportar_reporte.php
+### POST /api/exportar_reporte.php
 Genera un reporte PDF institucional usando TCPDF.
 
 **Parámetros:**
-- `graficas`: Array de imágenes en base64 (máximo 8)
-- `titulos`: Títulos correspondientes a cada gráfica
-- Los filtros de contexto (planta, mini, equipo, fechas) se incluyen en el encabezado del PDF
+- `csrf_token`: Token CSRF de sesión
+- `payload`: JSON con `seccionesPdf` (gráficas en base64 + tablas + metadatos de encabezado)
 
 **Notas:**
 - Requiere `assets/imagenes/logo_empresa.png` para el encabezado institucional.
-- El payload máximo aceptado es 8 MB.
+- El payload tiene límite de tamaño y validación de imágenes para proteger memoria del proceso.
 
 ### GET /api/opciones_codigos.php
 Catálogo de códigos TM para poblar selects de filtro.
@@ -237,7 +238,7 @@ Catálogo de códigos TM para poblar selects de filtro.
 ### GET /api/opciones_equipos.php
 Catálogo de equipos para poblar selects dependientes.
 
-**Parámetros opcionales:** `planta`, `mini`, `fechaIni`, `fechaFin`, `programado`
+**Parámetros opcionales:** `planta`, `mini`, `fechaIni`, `fechaFin`, `programado`, `asignacion`
 
 **Respuesta:** `["Prensa/Linea 1", "Prensa/Linea 2"]`
 
@@ -248,12 +249,20 @@ Catálogo de sub-plantas (minis) para poblar selects dependientes.
 
 **Respuesta:** `["San Jose 1 Mini 1", "San Jose 1 Mini 2"]`
 
+### GET /api/opciones_asignaciones.php
+Catálogo de asignaciones para poblar el filtro opcional de asignación.
+
+**Parámetros opcionales:** `planta`, `equipo`, `fechaIni`, `fechaFin`, `programado`
+
+**Respuesta:** `["Turno A", "Turno B"]`
+
 ## Validación y Seguridad
 
 - Todos los parámetros se validan antes de usar
 - Fechas se validan con formato YYYY-MM-DD
 - Consultas SQL usan prepared statements con PDO
 - Respuestas JSON se escapan correctamente
+- Endpoints de exportación usan validación CSRF en POST
 - Errores se reportan sin exponer detalles internos del servidor
 
 ## Notas de Desarrollo
@@ -270,5 +279,6 @@ Catálogo de sub-plantas (minis) para poblar selects dependientes.
 - **Chart.js:** los histogramas de uptime y downtime se guardan en `this.charts.histUt` y `this.charts.histDt` respectivamente; usar exactamente esos nombres al invocar `toBase64Image()` (sensible a mayúsculas).
 - **amCharts 5:** el ciclo de vida del root es crítico. Nunca crear un nuevo root sobre el mismo nodo DOM sin haber dispuesto el anterior. Ver guardarles en [AGENTS.md](AGENTS.md).
 - **Exportación Excel:** `api/exportar_excel.php` acepta los mismos filtros que los endpoints JSON. Para pasar varios códigos, usar cadena separada por comas (`codigo=D202,D203`). El decimal se formatea con coma para locales ES mediante `formatearDecimalCsv()` en [api/exportar_excel.php](api/exportar_excel.php).
-- **Exportación PDF:** `api/exportar_reporte.php` recibe imágenes de gráficas en base64 desde el frontend y las incrusta en un PDF institucional generado con TCPDF.
+- **Exportación Excel/PDF:** ambos endpoints se consumen por `POST` con `payload` JSON y `csrf_token`.
+- **Exportación PDF:** `api/exportar_reporte.php` recibe imágenes en base64 desde el frontend y arma el PDF institucional con TCPDF.
 - **Requisitos:** PHP 8.x y MySQL con modo estricto (`only_full_group_by`) habilitado.

@@ -3,23 +3,24 @@ require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
 
 /* Endpoint de serie comparativa uptime vs downtime.
-   Entrega acumulados por mes y código para gráfica apilada/comparativa. */
+    Entrega acumulados diarios por codigo para permitir agregacion en frontend
+    por dia/semana/mes, igual que tendencia. */
 try {
     $pdo = getDB();
+    // Filtro compartido (similares: riesgo.php, tendencia.php) sin forzar código único.
     // Centraliza filtros para alinear datos con el resto del dashboard.
     $filtros = tmConstruirFiltrosTmDesdeRequest([], false);
 
-    // Mantiene orden temporal para trazado continuo en frontend.
+    // SQL base diario: frontend reagrupa a semana/mes sin recargar endpoint.
     $sql = "
         SELECT
-            MONTH(Fecha) AS Mes,
-            DATE_FORMAT(Fecha, '%b') AS NombreMes,
+            DATE(Fecha) AS Fecha,
             Codigo,
             SUM(Horas) AS TotalHoras
         FROM tm_uptime
         WHERE {$filtros['where']}
-        GROUP BY MONTH(Fecha), NombreMes, Codigo
-        ORDER BY Mes, Codigo
+        GROUP BY DATE(Fecha), Codigo
+        ORDER BY Fecha, Codigo
     ";
 
     $stmt = $pdo->prepare($sql);
@@ -29,7 +30,7 @@ try {
     
     // Normaliza tipos numéricos para evitar parseos ambiguos en JS.
     foreach ($rows as &$row) {
-        $row['Mes'] = (int)$row['Mes'];
+        $row['Fecha'] = (string)$row['Fecha'];
         $row['TotalHoras'] = (float)$row['TotalHoras'];
     }
 

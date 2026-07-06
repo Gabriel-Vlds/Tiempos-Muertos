@@ -7,10 +7,12 @@ require __DIR__ . '/../includes/helpers.php';
 try {
     $pdo = getDB();
 
+    // Helper principal de filtros (similares: tendencia.php, uptime_vs_downtime.php, estadisticas_*).
     // Reutiliza constructor común para asegurar filtros consistentes.
     $filtros = tmConstruirFiltrosTmDesdeRequest();
 
-    // Agrupa por codigo y agrega descripcion de forma segura para only_full_group_by.
+    // SQL de riesgo: suma horas + cuenta eventos por código para scatter prioritario.
+    // MAX(Descripcion) mantiene compatibilidad con ONLY_FULL_GROUP_BY.
     $sql = "
         SELECT Codigo,
                MAX(Descripcion) AS Descripcion,

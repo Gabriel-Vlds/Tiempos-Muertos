@@ -7,6 +7,7 @@ require __DIR__ . '/../includes/helpers.php';
 try {
     $pdo = getDB();
 
+    // Patrón de catálogo filtrado (similares: opciones_equipos.php, opciones_asignaciones.php, opciones_codigos.php).
     $condiciones = [];
     $valores = [];
 

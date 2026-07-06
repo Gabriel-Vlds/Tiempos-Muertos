@@ -1,6 +1,9 @@
 function appendArrayParams(params, key , arr){
+    // Helper principal para query arrays (similares: tmNormalizarLista en helpers.php, normalizarOpcionesCodigos en este archivo).
+    // Agrega cada valor no vacío como parámetro repetido: ?codigo=A&codigo=B
     if (!Array.isArray(arr) || arr.length === 0 ) return;
     arr.forEach(v => {
+        // Evita enviar nulos/undefined/blancos que romperían filtros backend.
         if (v !== null && v !== undefined && String(v).trim() !== ''){
             params.append(key, String(v));
         }
@@ -121,6 +124,195 @@ function dashboard() {
             this.cerrarModalTendencia();
         },
 
+        agregarTituloEje(axis, root, texto, orientacion = 'x', tamanoEje = 12) {
+            if (!axis || !root || !texto) return;
+
+            const fontSizeEje = Number(tamanoEje || 12);
+            const renderer = typeof axis.get === 'function' ? axis.get('renderer') : null;
+            if (renderer?.labels?.template?.setAll) {
+                renderer.labels.template.setAll({
+                    fontSize: fontSizeEje,
+                });
+            }
+
+            const etiqueta = am5.Label.new(root, {
+                text: String(texto),
+                fontSize: fontSizeEje,
+                fontWeight: '600',
+                fill: am5.color(0x111827),
+            });
+
+            if (orientacion === 'y') {
+                etiqueta.setAll({
+                    rotation: -90,
+                    y: am5.p50,
+                    centerX: am5.p50,
+                    centerY: am5.p50,
+                    paddingRight: 12,
+                });
+                axis.children.unshift(etiqueta);
+                return;
+            }
+
+            etiqueta.setAll({
+                x: am5.p50,
+                centerX: am5.p50,
+                paddingTop: 10,
+            });
+            axis.children.push(etiqueta);
+        },
+
+        crearTooltipRiesgo(root, punto) {
+            const indice = Number(punto?.indice || 0);
+            const codigo = String(punto?.codigo || '').trim();
+            const descripcion = String(punto?.descripcion || '').trim();
+            const horas = Number(punto?.x || 0);
+            const eventos = Number(punto?.y || 0);
+
+            const tooltip = am5.Tooltip.new(root, {
+                pointerOrientation: 'right',
+                autoTextColor: false,
+                getFillFromSprite: false,
+                getStrokeFromSprite: false,
+                keepTargetHover: true,
+            });
+
+            tooltip.label.setAll({
+                fill: am5.color(0x111827),
+                fontSize: 11,
+                text: `[bold][${indice}] ${codigo}[/]\n${descripcion}\nHoras: ${horas.toFixed(2)}\nEventos: ${eventos}`,
+            });
+
+            tooltip.get('background').setAll({
+                fill: am5.color(0xffffff),
+                fillOpacity: 0.98,
+                stroke: am5.color(0x000000),
+                strokeWidth: 1,
+                pointerLength: 28,
+                pointerBaseWidth: 2,
+            });
+
+            return tooltip;
+        },
+
+        crearMarcadorRiesgo(root, punto, opciones = {}) {
+            // Valores base del marcador; permiten ajustar tamano sin alterar la logica de click.
+            const radio = Number(opciones.radio || 10);
+            const fontSize = Number(opciones.fontSize || 12);
+            const dimension = Number(opciones.dimension || 24);
+            const interactivo = opciones.interactivo !== false;
+            const usarTooltip = opciones.usarTooltip === true;
+            const resaltado = opciones.resaltado === true;
+            const onSelect = typeof opciones.onSelect === 'function' ? opciones.onSelect : null;
+
+            const marker = am5.Container.new(root, {
+                width: dimension,
+                height: dimension,
+                centerX: am5.p50,
+                centerY: am5.p50,
+                interactive: interactivo,
+                interactiveChildren: true,
+                cursorOverStyle: interactivo ? 'pointer' : 'default',
+            });
+
+            const hitArea = am5.Circle.new(root, {
+                radius: Math.max(radio + 4, radio * 1.35),
+                fill: am5.color(0xffffff),
+                fillOpacity: 0.01,
+                strokeOpacity: 0,
+                centerX: am5.p50,
+                centerY: am5.p50,
+                interactive: interactivo,
+                cursorOverStyle: interactivo ? 'pointer' : 'default',
+            });
+
+            const circle = am5.Circle.new(root, {
+                radius: radio,
+                fill: am5.color(0xdc2626),
+                stroke: resaltado ? am5.color(0xfacc15) : am5.color(0x000000),
+                strokeWidth: resaltado ? 2.5 : 1,
+                centerX: am5.p50,
+                centerY: am5.p50,
+                interactive: interactivo,
+                cursorOverStyle: interactivo ? 'pointer' : 'default',
+            });
+
+            if (resaltado) {
+                const halo = am5.Circle.new(root, {
+                    radius: radio + 4,
+                    fill: am5.color(0xfacc15),
+                    fillOpacity: 0.16,
+                    stroke: am5.color(0xfacc15),
+                    strokeOpacity: 0.95,
+                    strokeWidth: 1.2,
+                    centerX: am5.p50,
+                    centerY: am5.p50,
+                    interactive: false,
+                });
+                marker.children.push(halo);
+            }
+
+            const label = am5.Label.new(root, {
+                text: String(punto?.indice ?? ''),
+                centerX: am5.p50,
+                centerY: am5.p50,
+                fill: am5.color(0xffffff),
+                fontSize,
+                fontWeight: '700',
+                interactive: interactivo,
+                cursorOverStyle: interactivo ? 'pointer' : 'default',
+            });
+
+            marker.children.push(hitArea);
+            marker.children.push(circle);
+            marker.children.push(label);
+
+            // Un unico handler para que cualquier parte del punto haga lo mismo.
+            const seleccionar = () => {
+                if (onSelect) onSelect(punto);
+            };
+
+            if (interactivo && usarTooltip) {
+                const tooltip = this.crearTooltipRiesgo(root, punto);
+                marker.setAll({
+                    tooltip,
+                    tooltipPosition: 'pointer',
+                });
+                hitArea.set('tooltip', tooltip);
+                circle.set('tooltip', tooltip);
+
+                const activar = () => {
+                    marker.showTooltip();
+                };
+                const desactivar = () => {
+                    marker.hideTooltip();
+                };
+
+                marker.events.on('pointerover', activar);
+                marker.events.on('pointerout', desactivar);
+                hitArea.events.on('pointerover', activar);
+                hitArea.events.on('pointerout', desactivar);
+                circle.events.on('pointerover', activar);
+                circle.events.on('pointerout', desactivar);
+
+                marker.events.on('click', seleccionar);
+                hitArea.events.on('click', seleccionar);
+                circle.events.on('click', seleccionar);
+                // El indice del punto tambien es clickeable (no solo el circulo).
+                label.events.on('click', seleccionar);
+                return marker;
+            }
+
+            if (interactivo) {
+                marker.events.on('click', seleccionar);
+                hitArea.events.on('click', seleccionar);
+                circle.events.on('click', seleccionar);
+                label.events.on('click', seleccionar);
+            }
+
+            return marker;
+        },
+
         async dibujarEstadisticasEnModal() {
             if (this.charts.histEstadisticasModal) this.charts.histEstadisticasModal.destroy();
 
@@ -170,6 +362,8 @@ function dashboard() {
                 strictMinMax: false,
                 renderer: am5xy.AxisRendererY.new(root, {}),
             }));
+            this.agregarTituloEje(xAxis, root, 'Intervalo (horas)', 'x');
+            this.agregarTituloEje(yAxis, root, 'Frecuencia', 'y');
 
             const series = chart.series.push(am5xy.ColumnSeries.new(root, {
                 name: etiqueta,
@@ -234,6 +428,7 @@ function dashboard() {
             mini: '',
             equipo: '',
             programado: '',
+            asignacion: '',
             codigos: [],
             codigosRiesgo: [],
             codigo: '',
@@ -251,13 +446,20 @@ function dashboard() {
                 /* == Datos de cada paso ==
                      Conserva lo que devuelve cada consulta para reutilizarlo en pantalla. */
                 opcionesEquipos: [],
+            opcionesAsignaciones: [],
         opcionesCodigos: [],
         datosRiesgo: [],
+        datosUptimeVsDowntime: [],
+                riesgoCodigoResaltado: '',
+        riesgoTablaBusqueda: '',
+        riesgoTablaPaginaActual: 1,
+        riesgoTablaTamPagina: 25,
         datosEstadisticas: {
             downtime: {bins: []},
             uptime: {bins: []},
         },
         periodoTendencia: Alpine.$persist('mes').as('tm_periodo_tendencia'),
+        periodoUptime: Alpine.$persist('mes').as('tm_periodo_uptime'),
         
                 /* == Gráficos y exportación ==
                      Mantiene los charts activos y el modal de descarga sincronizado. */
@@ -291,7 +493,12 @@ function dashboard() {
         _imgTendenciaDiaOffscreen: null,
         _imgTendenciaTotalOffscreen: null,
         _imgTendenciaFormatoOffscreen: null,
+        _imgUptimeVsDowntimeMesOffscreen: null,
+        _imgUptimeVsDowntimeSemanaOffscreen: null,
+        _imgUptimeVsDowntimeDiaOffscreen: null,
         _imgUptimeVsDowntimeOffscreen: null,
+        _imgEstadisticasDowntimeOffscreen: null,
+        _imgEstadisticasUptimeOffscreen: null,
         _datosRiesgoExportacion: [],
         _filasTendenciaExportacion: [],
         modalExportar:{
@@ -413,6 +620,7 @@ function dashboard() {
             // Carga las opciones dependientes para que el panel no arranque vacío.
             await Promise.all([
                 this.cargarOpcionesEquipos(),
+                this.cargarOpcionesAsignaciones(),
                 this.cargarOpcionesCodigos(),
             ]);
 
@@ -532,15 +740,42 @@ function dashboard() {
             return [planta, equipo].filter(Boolean).join(' ').trim();
         },
 
-        obtenerCodigosTitulo() {
+        obtenerCodigosTitulo(vista = this.vistaActiva) {
+            // Helper principal de codigos para titulado (similares: obtenerCodigosDrilldownActivos, obtenerCodigoUnicoTendencia).
+            if (vista === 'tendencia') {
+                const codigo = this.obtenerCodigoUnicoTendencia();
+                return codigo ? [this.normalizarTextoGrafica(codigo)] : [];
+            }
             const codigos = this.obtenerCodigosDrilldownActivos();
             return [...new Set(codigos.map(codigo => this.normalizarTextoGrafica(codigo)).filter(Boolean))];
         },
 
+        obtenerCodigoUnicoTendencia() {
+            const codigos = Array.isArray(this.filtros.codigos)
+                ? [...new Set(this.filtros.codigos.map(codigo => String(codigo).trim()).filter(Boolean))]
+                : [];
+
+            if (codigos.length === 1) {
+                return codigos[0];
+            }
+
+            if (codigos.length > 1) {
+                return '';
+            }
+
+            const codigoActual = this.obtenerCodigoSeleccionado().codigo;
+            return String(codigoActual || '').trim();
+        },
+
+        tieneCodigoUnicoParaTendencia() {
+            return Boolean(this.obtenerCodigoUnicoTendencia());
+        },
+
         construirTituloGrafica(vista, tituloBase) {
+            // Constructor de títulos enriquecidos (similares: tituloGrafica y obtenerContextoGrafica).
             const partes = [];
             const plantaEquipo = this.obtenerPlantaEquipoTitulo();
-            const codigos = vista === 'tendencia' || vista === 'estadisticas' ? this.obtenerCodigosTitulo() : [];
+            const codigos = vista === 'tendencia' || vista === 'estadisticas' ? this.obtenerCodigosTitulo(vista) : [];
             const fecha = this.obtenerFechaTituloGrafica();
 
             if (plantaEquipo) {
@@ -550,6 +785,7 @@ function dashboard() {
             }
 
             if (vista === 'riesgo' || vista === 'tendencia' || vista === 'estadisticas') {
+                // Formato corto para vistas analíticas centradas en TM específico.
                 if (codigos.length > 0) {
                     partes.push(codigos.join(', '));
                 }
@@ -571,6 +807,7 @@ function dashboard() {
         },
 
         obtenerContextoGrafica({ incluirTm = true } = {}) {
+            // Builder de contexto reutilizable (similares: construirTituloGrafica, tituloGrafica).
             const partes = [];
 
             if (this.filtros.planta) {
@@ -650,7 +887,7 @@ function dashboard() {
            y los modales de exportación CSV y PDF.
            
            Problema resuelto: si el usuario hace drill-down en Riesgo (selecciona un código),
-           abre exportación, pero no sincronizamos → exporta datos antiguos de otra sesión.
+           abre exportación, pero no sincronizamos -> exporta datos antiguos de otra sesión.
            
            Solución: cada cambio de filtro/código llama a sincronizarModal*() que copia
            valores actuales al modal, asegurando que la exportación siempre es coherente.
@@ -714,7 +951,11 @@ function dashboard() {
                 return Boolean(this.filtros.fechaIni && this.filtros.fechaFin && this.filtros.planta && this.filtros.equipo);
             }
 
-            if (vista === 'tendencia' || vista === 'estadisticas') {
+            if (vista === 'tendencia') {
+                return Boolean(this.filtros.fechaIni && this.filtros.fechaFin && this.filtros.planta && this.filtros.equipo && this.tieneCodigoUnicoParaTendencia());
+            }
+
+            if (vista === 'estadisticas') {
                 return Boolean(this.filtros.fechaIni && this.filtros.fechaFin && this.filtros.planta && this.filtros.equipo && this.obtenerCodigoSeleccionado().codigo);
             }
 
@@ -723,15 +964,19 @@ function dashboard() {
 
         // Selecciona el código de riesgo y salta a la vista de tendencia.
         seleccionarCodigoRiesgo(codigo){
+            // Resuelve descripcion para mantener etiqueta consistente en las vistas siguientes.
             const descripcion = this.opcionesCodigos.find(item => item.Codigo === codigo)?.Descripcion || '';
+            // Riesgo fuerza seleccion unica para analizar un solo TM en Tendencia.
             this.filtros.codigos = [codigo];
             this.filtros.codigo = codigo ? `${codigo}|${descripcion}` : '';
             this.filtros.descripcion = descripcion;
             this.seleccion.codigo = codigo || null;
             this.seleccion.descripcion = descripcion || null;
 
+            // Si hay modal de exportacion abierto, replica el drill-down tambien ahi.
             if (this.hayModalExportacionAbierto()) this.sincronizarModalExportacionDrilldown();
 
+            // Avanza a la siguiente vista analitica.
             this.seleccionarVista('tendencia');
         },
 
@@ -774,6 +1019,7 @@ function dashboard() {
                         planta: this.filtros.planta,
                         equipo: this.filtros.equipo,
                         programado: this.filtros.programado,
+                        asignacion: this.filtros.asignacion,
                     },
                 },
                 riesgo: {
@@ -781,6 +1027,7 @@ function dashboard() {
                         planta: this.filtros.planta,
                         equipo: this.filtros.equipo,
                         programado: this.filtros.programado,
+                        asignacion: this.filtros.asignacion,
                         codigo: '',
                         codigos: [],
                     },
@@ -790,6 +1037,7 @@ function dashboard() {
                         planta: this.filtros.planta,
                         equipo: this.filtros.equipo,
                         programado: this.filtros.programado,
+                        asignacion: this.filtros.asignacion,
                         codigo: '',
                         codigos: [],
                     },
@@ -799,6 +1047,7 @@ function dashboard() {
                         planta: this.filtros.planta,
                         equipo: this.filtros.equipo,
                         programado: this.filtros.programado,
+                        asignacion: this.filtros.asignacion,
                         codigo: '',
                         codigos: [],
                         tipoEstadistica: 'ambos',
@@ -881,7 +1130,12 @@ function dashboard() {
                 this._imgTendenciaDiaOffscreen = null;
                 this._imgTendenciaTotalOffscreen = null;
                 this._imgTendenciaFormatoOffscreen = null;
+                this._imgUptimeVsDowntimeMesOffscreen = null;
+                this._imgUptimeVsDowntimeSemanaOffscreen = null;
+                this._imgUptimeVsDowntimeDiaOffscreen = null;
                 this._imgUptimeVsDowntimeOffscreen = null;
+                this._imgEstadisticasDowntimeOffscreen = null;
+                this._imgEstadisticasUptimeOffscreen = null;
                 this._datosRiesgoExportacion = [];
                 this._filasTendenciaExportacion = [];
             }
@@ -1047,10 +1301,13 @@ function dashboard() {
         },
 
         normalizarMimeImagenPdf(mimeImagen) {
+            // Helper principal de formato de salida (similares: normalizarCalidadImagenPdf y capturarImagenGraficaPdf).
+            // Fuerza whitelist para evitar tipos no soportados por los endpoints de exportación.
             return mimeImagen === 'image/jpeg' ? 'image/jpeg' : 'image/png';
         },
 
         normalizarCalidadImagenPdf(calidadImagen) {
+            // Normaliza calidad al rango permitido por canvas.toDataURL y export plugins.
             const calidad = Number(calidadImagen);
             if (!Number.isFinite(calidad)) return 0.92;
             if (calidad < 0.1) return 0.1;
@@ -1059,6 +1316,7 @@ function dashboard() {
         },
 
         capturarImagenGraficaPdf(grafica, mimeImagen, calidadImagen) {
+            // Captura directa desde canvas activo (similar: obtenerDataUriDesdeExporting para offscreen amCharts).
             if (!grafica?.canvas) return '';
 
             const mime = this.normalizarMimeImagenPdf(mimeImagen);
@@ -1115,12 +1373,113 @@ function dashboard() {
             }));
         },
 
+        construirFilasIndiceRiesgoVista() {
+            const datos = Array.isArray(this.datosRiesgo) ? this.datosRiesgo : [];
+
+            return datos
+                .map((fila, indice) => ({
+                    indice: indice + 1,
+                    codigo: String(fila?.Codigo || '').trim(),
+                    descripcion: String(fila?.Descripcion || '').trim(),
+                    totalEventos: Number(fila?.TotalEventos || 0),
+                    totalHoras: Number(fila?.TotalHoras || 0),
+                }))
+                .filter((fila) => fila.codigo);
+        },
+
+        construirFilasIndiceRiesgoVistaFiltradas() {
+            const filas = this.construirFilasIndiceRiesgoVista();
+            const termino = String(this.riesgoTablaBusqueda || '').trim().toLowerCase();
+            if (!termino) return filas;
+
+            return filas.filter((fila) => {
+                const codigo = String(fila.codigo || '').toLowerCase();
+                const descripcion = String(fila.descripcion || '').toLowerCase();
+                return codigo.includes(termino) || descripcion.includes(termino);
+            });
+        },
+
+        totalPaginasIndiceRiesgoVista() {
+            const totalFilas = this.construirFilasIndiceRiesgoVistaFiltradas().length;
+            const tam = Math.max(1, Number(this.riesgoTablaTamPagina || 25));
+            return Math.max(1, Math.ceil(totalFilas / tam));
+        },
+
+        construirFilasIndiceRiesgoVistaPaginadas() {
+            const filas = this.construirFilasIndiceRiesgoVistaFiltradas();
+            const tam = Math.max(1, Number(this.riesgoTablaTamPagina || 25));
+            const totalPaginas = Math.max(1, Math.ceil(filas.length / tam));
+            const pagina = Math.min(Math.max(1, Number(this.riesgoTablaPaginaActual || 1)), totalPaginas);
+            this.riesgoTablaPaginaActual = pagina;
+
+            const inicio = (pagina - 1) * tam;
+            return filas.slice(inicio, inicio + tam);
+        },
+
+        avanzarPaginaIndiceRiesgoVista() {
+            const total = this.totalPaginasIndiceRiesgoVista();
+            this.riesgoTablaPaginaActual = Math.min(total, Number(this.riesgoTablaPaginaActual || 1) + 1);
+        },
+
+        retrocederPaginaIndiceRiesgoVista() {
+            this.riesgoTablaPaginaActual = Math.max(1, Number(this.riesgoTablaPaginaActual || 1) - 1);
+        },
+
+        onBuscarIndiceRiesgoVista() {
+            this.riesgoTablaPaginaActual = 1;
+        },
+
+        normalizarCodigoRiesgo(codigo) {
+            return String(codigo || '').trim().toUpperCase();
+        },
+
+        esCodigoRiesgoResaltado(codigo) {
+            const actual = this.normalizarCodigoRiesgo(this.riesgoCodigoResaltado);
+            const comparado = this.normalizarCodigoRiesgo(codigo);
+            return Boolean(actual) && actual === comparado;
+        },
+
+        async seleccionarCodigoTablaRiesgo(codigo) {
+            const codigoNormalizado = this.normalizarCodigoRiesgo(codigo);
+            if (!codigoNormalizado) return;
+
+            // Toggle de resaltado: click en el mismo codigo limpia la seleccion.
+            this.riesgoCodigoResaltado = this.esCodigoRiesgoResaltado(codigoNormalizado)
+                ? ''
+                : codigoNormalizado;
+
+            // Redibuja usando dataset completo para conservar escala y posicion relativa del punto.
+            if (Array.isArray(this.datosRiesgo) && this.datosRiesgo.length > 0) {
+                await this.dibujarRiesgo(this.datosRiesgo);
+            }
+        },
+
+        obtenerDatosRiesgoParaGrafica(datos = []) {
+            const lista = Array.isArray(datos) ? datos : [];
+            // Metadata auxiliar para preservar indice visual original y comparar codigo normalizado.
+            const listaNormalizada = lista.map((fila, indice) => ({
+                ...fila,
+                __indiceOriginal: indice + 1,
+                __codigoNormalizado: this.normalizarCodigoRiesgo(fila?.Codigo || ''),
+            }));
+
+            const codigoSeleccionado = this.normalizarCodigoRiesgo(this.riesgoCodigoResaltado);
+            // Sin resaltado activo se grafica todo el universo de codigos.
+            if (!codigoSeleccionado) return listaNormalizada;
+
+            // Con resaltado activo solo se dibuja el codigo seleccionado en la tabla indice.
+            return listaNormalizada.filter((fila) => fila.__codigoNormalizado === codigoSeleccionado);
+        },
+
         construirSeccionesReportePdf(opcionesPdf = {}) {
+            // Orquestador principal del contrato PDF (similares: construirPayloadExportacionBase y cargarGraficasParaReporte).
+            // Devuelve graficas + tablas en una estructura estable para exportar_reporte.php.
             const incluirGraficas = opcionesPdf.incluirGraficas !== false;
             const mimeImagen = this.normalizarMimeImagenPdf(opcionesPdf.mimeImagen);
             const calidadImagen = this.normalizarCalidadImagenPdf();
 
             const capturaOCanvas = (clave, chart) => {
+                // Prioridad 1: canvas visible (cuando la vista ya está renderizada).
                 if (!incluirGraficas) return '';
                 const ids = {
                     ponderacion: 'chart-ponderacion',
@@ -1136,25 +1495,36 @@ function dashboard() {
                     return this.capturarImagenGraficaPdf(chart, mimeImagen, calidadImagen);
                 }
 
+                // Prioridad 2: imagen offscreen precalculada para exportación.
                 const offscreen = {
                     ponderacion: this._imgPonderacionOffscreen,
                     riesgo: this._imgRiesgoOffscreen,
                     tendencia_mes: this._imgTendenciaMesOffscreen,
                     tendencia_semana: this._imgTendenciaSemanaOffscreen,
                     tendencia_dia: this._imgTendenciaDiaOffscreen,
+                    uptime_vs_downtime_mes: this._imgUptimeVsDowntimeMesOffscreen,
+                    uptime_vs_downtime_semana: this._imgUptimeVsDowntimeSemanaOffscreen,
+                    uptime_vs_downtime_dia: this._imgUptimeVsDowntimeDiaOffscreen,
                     uptime_vs_downtime: this._imgUptimeVsDowntimeOffscreen,
+                    estadisticas_downtime: this._imgEstadisticasDowntimeOffscreen,
+                    estadisticas_uptime: this._imgEstadisticasUptimeOffscreen,
                 };
 
                 return offscreen[clave] || '';
             };
 
+            // Catálogo de gráficas a incluir en el reporte y su estado de inclusión.
             const graficas = [
                 { clave: 'ponderacion', titulo: this.tituloGrafica('ponderacion', 'Top de equipos de tiempos muertos'), imagen: capturaOCanvas('ponderacion', this.charts.ponderacion) },
                 { clave: 'riesgo', titulo: this.tituloGrafica('riesgo', 'Riesgo', { incluirTm: false }), imagen: capturaOCanvas('riesgo', this.charts.riesgo) },
                 { clave: 'tendencia_mes', titulo: this.tituloGrafica('tendencia', 'Tendencia por Mes'), imagen: capturaOCanvas('tendencia_mes', null) },
                 { clave: 'tendencia_semana', titulo: this.tituloGrafica('tendencia', 'Tendencia por Semana'), imagen: capturaOCanvas('tendencia_semana', null) },
                 { clave: 'tendencia_dia', titulo: this.tituloGrafica('tendencia', 'Tendencia por Dia'), imagen: capturaOCanvas('tendencia_dia', null) },
-                { clave: 'uptime_vs_downtime', titulo: this.tituloGrafica('tendencia', this.tituloUptimeReincidencia()), imagen: capturaOCanvas('uptime_vs_downtime', this.charts.uptimeVsDowntime) },
+                { clave: 'uptime_vs_downtime_mes', titulo: this.tituloGrafica('tendencia', 'Tiempo disponible por Mes'), imagen: capturaOCanvas('uptime_vs_downtime_mes', this.charts.uptimeVsDowntime) },
+                { clave: 'uptime_vs_downtime_semana', titulo: this.tituloGrafica('tendencia', 'Tiempo disponible por Semana'), imagen: capturaOCanvas('uptime_vs_downtime_semana', null) },
+                { clave: 'uptime_vs_downtime_dia', titulo: this.tituloGrafica('tendencia', 'Tiempo disponible por Dia'), imagen: capturaOCanvas('uptime_vs_downtime_dia', null) },
+                { clave: 'estadisticas_downtime', titulo: this.tituloGrafica('estadisticas', 'Downtime'), imagen: capturaOCanvas('estadisticas_downtime', null) },
+                { clave: 'estadisticas_uptime', titulo: this.tituloGrafica('estadisticas', 'Uptime'), imagen: capturaOCanvas('estadisticas_uptime', null) },
             ].map(item => ({ ...item, mimeImagen, incluida: Boolean(item.imagen) }));
 
             const tablaDowntime = this.construirFilasTablaEstadisticasPdf('downtime');
@@ -1166,6 +1536,7 @@ function dashboard() {
 
             return {
                 graficas,
+                // Bloques tabulares consumidos por el backend PDF.
                 tablas: {
                     riesgo: {
                         indices: {
@@ -1202,6 +1573,20 @@ function dashboard() {
             return canvas;
         },
 
+        obtenerEscalaGraficasReporte() {
+            return 1.2;
+        },
+
+        obtenerEscalaDatosReporte() {
+            return 1.25;
+        },
+
+        escalarTamanoDatoReporte(valorBase) {
+            const base = Number(valorBase || 0);
+            const escala = Number(this.obtenerEscalaDatosReporte() || 1);
+            return Math.max(1, Math.round(base * escala));
+        },
+
         async renderizarPonderacionOffscreen(datos, mime, calidad) {
             if (!datos?.length) return '';
             const data = [...datos]
@@ -1212,12 +1597,15 @@ function dashboard() {
                     ponderacion: Number(d.Ponderacion || 0),
                 }));
 
-            const alturaGrafica = Math.max(520, (data.length * 22) + 140);
+            const escala = this.obtenerEscalaGraficasReporte();
+            const tamanoEjeReporte = this.escalarTamanoDatoReporte(12);
+            const tamanoEtiquetaPonderacion = this.escalarTamanoDatoReporte(9);
+            const alturaGrafica = Math.round(Math.max(520, (data.length * 22) + 140) * escala);
             const host = document.createElement('div');
             host.style.position = 'fixed';
             host.style.left = '-10000px';
             host.style.top = '0';
-            host.style.width = '1200px';
+            host.style.width = `${Math.round(1200 * escala)}px`;
             host.style.height = `${alturaGrafica}px`;
             document.body.appendChild(host);
 
@@ -1243,7 +1631,7 @@ function dashboard() {
                 }));
                 yAxis.get('renderer').set('inversed', true);
                 yRenderer.labels.template.setAll({
-                    fontSize: 9,
+                    fontSize: tamanoEtiquetaPonderacion,
                     oversizedBehavior: 'truncate',
                     maxWidth: 380,
                 });
@@ -1251,6 +1639,8 @@ function dashboard() {
                     min: 0,
                     renderer: am5xy.AxisRendererX.new(root, {}),
                 }));
+                this.agregarTituloEje(xAxis, root, 'Ponderacion', 'x', tamanoEjeReporte);
+                this.agregarTituloEje(yAxis, root, 'Equipo', 'y', tamanoEjeReporte);
 
                 const series = chart.series.push(am5xy.ColumnSeries.new(root, {
                     name: 'Ponderación',
@@ -1333,12 +1723,17 @@ function dashboard() {
 
         async renderizarRiesgoOffscreen(datos, mime, calidad) {
             if (!datos?.length) return '';
+            const escala = this.obtenerEscalaGraficasReporte();
+            const tamanoEjeReporte = this.escalarTamanoDatoReporte(12);
+            const dimensionMarcador = this.escalarTamanoDatoReporte(30);
+            const radioMarcador = this.escalarTamanoDatoReporte(12);
+            const tamanoIndiceMarcador = this.escalarTamanoDatoReporte(14);
             const host = document.createElement('div');
             host.style.position = 'fixed';
             host.style.left = '-10000px';
             host.style.top = '0';
-            host.style.width = '1200px';
-            host.style.height = '620px';
+            host.style.width = `${Math.round(1200 * escala)}px`;
+            host.style.height = `${Math.round(620 * escala)}px`;
             document.body.appendChild(host);
 
             let root = null;
@@ -1362,6 +1757,8 @@ function dashboard() {
                     min: 0,
                     renderer: am5xy.AxisRendererY.new(root, {}),
                 }));
+                this.agregarTituloEje(xAxis, root, 'Horas acumuladas', 'x', tamanoEjeReporte);
+                this.agregarTituloEje(yAxis, root, 'Eventos', 'y', tamanoEjeReporte);
 
                 this.agregarFondoCriticidadRiesgo(root, chart, 6);
 
@@ -1375,28 +1772,12 @@ function dashboard() {
                 series.strokes.template.setAll({ visible: false, strokeOpacity: 0 });
                 series.fills.template.setAll({ visible: false, fillOpacity: 0 });
                 series.bullets.push((_root, _series, dataItem) => {
-                    const marker = am5.Container.new(root, {
-                        width: 18,
-                        height: 18,
-                        centerX: am5.p50,
-                        centerY: am5.p50,
+                    const marker = this.crearMarcadorRiesgo(root, dataItem?.dataContext || {}, {
+                        dimension: dimensionMarcador,
+                        radio: radioMarcador,
+                        fontSize: tamanoIndiceMarcador,
+                        interactivo: false,
                     });
-                    const circle = am5.Circle.new(root, {
-                        radius: 8,
-                        fill: am5.color(0xdc2626),
-                        stroke: am5.color(0x000000),
-                        strokeWidth: 1,
-                    });
-                    const label = am5.Label.new(root, {
-                        text: String(dataItem?.dataContext?.indice ?? ''),
-                        centerX: am5.p50,
-                        centerY: am5.p50,
-                        fill: am5.color(0xffffff),
-                        fontSize: 10,
-                        fontWeight: '700',
-                    });
-                    marker.children.push(circle);
-                    marker.children.push(label);
                     return am5.Bullet.new(root, { sprite: marker });
                 });
 
@@ -1848,6 +2229,10 @@ function dashboard() {
 
             const intervaloForzado = String(opciones?.intervaloForzado || '').trim().toLowerCase();
             const modoEstatico = opciones?.modoEstatico === true;
+            const escalaTexto = Number(opciones?.escalaTexto || 1);
+            const tamanoEje = Math.max(1, Math.round(12 * escalaTexto));
+            const tamanoLeyenda = Math.max(1, Math.round(11 * escalaTexto));
+            const tamanoEtiquetaFormato = Math.max(1, Math.round(10 * escalaTexto));
 
             const alturaEtiquetaFormato = 3.0;
 
@@ -1885,6 +2270,8 @@ function dashboard() {
                 extraMax: 0.16,
                 renderer: am5xy.AxisRendererY.new(root, {}),
             }));
+            this.agregarTituloEje(xAxis, root, 'Fecha', 'x', tamanoEje);
+            this.agregarTituloEje(yAxis, root, 'Horas', 'y', tamanoEje);
 
             const legendHost = chart.topAxesContainer.children.push(am5.Container.new(root, {
                 width: am5.percent(100),
@@ -1930,7 +2317,7 @@ function dashboard() {
                 }
                 return stroke;
             });
-            legend.labels.template.setAll({ fontSize: 11, fontWeight: '500' });
+            legend.labels.template.setAll({ fontSize: tamanoLeyenda, fontWeight: '500' });
 
             const coloresFormato = this.construirMapaColoresMarcadoresTendencia(tendencia.formatos);
 
@@ -2132,7 +2519,7 @@ function dashboard() {
                 const etiqueta = am5.Label.new(root, {
                     text: etiquetaTexto,
                     fill: am5.color(0x111827),
-                    fontSize: 10,
+                    fontSize: tamanoEtiquetaFormato,
                     fontWeight: '600',
                     rotation: 90,
                     centerX: am5.p50,
@@ -2169,9 +2556,20 @@ function dashboard() {
 
                 const mesMs = 1000 * 60 * 60 * 24 * 120;
                 const semanaMs = 1000 * 60 * 60 * 24 * 45;
+                const rangoBase = Number.isFinite(minBase) && Number.isFinite(maxBase)
+                    ? Math.max(0, maxBase - minBase)
+                    : Number.NaN;
+                const rangoSeleccion = Number.isFinite(minSel) && Number.isFinite(maxSel)
+                    ? Math.max(0, maxSel - minSel)
+                    : Number.NaN;
+                const hayZoomManual = Number.isFinite(rangoBase)
+                    && Number.isFinite(rangoSeleccion)
+                    && rangoBase > 0
+                    && rangoSeleccion < (rangoBase * 0.995);
 
                 let intervaloActivo = { timeUnit: 'day', count: 1 };
-                if (intervaloForzado === 'month' || intervaloForzado === 'week' || intervaloForzado === 'day') {
+                const debeForzarIntervalo = intervaloForzado === 'month' || intervaloForzado === 'week' || intervaloForzado === 'day';
+                if (debeForzarIntervalo && (modoEstatico || !hayZoomManual)) {
                     xAxis.set('groupInterval', { timeUnit: intervaloForzado, count: 1 });
                     intervaloActivo = { timeUnit: intervaloForzado, count: 1 };
                 } else if (rangoVisible > mesMs) {
@@ -2280,6 +2678,8 @@ function dashboard() {
                 extraMax: 0.1,
                 renderer: am5xy.AxisRendererY.new(root, {}),
             }));
+            this.agregarTituloEje(xAxis, root, 'Fecha', 'x');
+            this.agregarTituloEje(yAxis, root, 'Horas', 'y');
 
             const legendHost = chart.topAxesContainer.children.push(am5.Container.new(root, {
                 width: am5.percent(100),
@@ -2384,13 +2784,17 @@ function dashboard() {
             return { root, chart, xAxis, yAxis, legend, hostEl: host };
         },
 
-        construirGraficaTendenciaAgrupadaAmcharts(root, host, datos, periodo) {
+        construirGraficaTendenciaAgrupadaAmcharts(root, host, datos, periodo, opciones = {}) {
             if (periodo === 'mes') {
                 return this.construirGraficaTendenciaMesZoomAmcharts(root, host, datos);
             }
 
             const tendenciaNormalizada = this.agruparTendenciaPorPeriodoYFormato(datos, periodo);
             if (tendenciaNormalizada.series.length === 0 || tendenciaNormalizada.formatos.length === 0) return null;
+
+            const escalaTexto = Number(opciones?.escalaTexto || 1);
+            const tamanoEje = Math.max(1, Math.round(12 * escalaTexto));
+            const tamanoLeyenda = Math.max(1, Math.round(11 * escalaTexto));
 
             root.setThemes([am5themes_Animated.new(root)]);
 
@@ -2418,6 +2822,8 @@ function dashboard() {
                 extraMax: 0.1,
                 renderer: am5xy.AxisRendererY.new(root, {}),
             }));
+            this.agregarTituloEje(xAxis, root, 'Fecha', 'x', tamanoEje);
+            this.agregarTituloEje(yAxis, root, 'Horas', 'y', tamanoEje);
 
             const legendHost = chart.topAxesContainer.children.push(am5.Container.new(root, {
                 width: am5.percent(100),
@@ -2441,7 +2847,7 @@ function dashboard() {
 
             legend.valueLabels.template.set('forceHidden', true);
             legend.markers.template.setAll({ width: 6, height: 6, centerY: am5.p50 });
-            legend.labels.template.setAll({ fontSize: 11, fontWeight: '500' });
+            legend.labels.template.setAll({ fontSize: tamanoLeyenda, fontWeight: '500' });
 
             for (const [indice, formato] of tendenciaNormalizada.formatos.entries()) {
                 const colorHex = this.getColorFormatoPorIndice(indice);
@@ -2483,12 +2889,14 @@ function dashboard() {
         },
 
         async renderizarTendenciaAgrupadaOffscreen(datos, periodo, mime, calidad) {
+            const escala = this.obtenerEscalaGraficasReporte();
+            const escalaDatos = this.obtenerEscalaDatosReporte();
             const host = document.createElement('div');
             host.style.position = 'fixed';
             host.style.left = '-10000px';
             host.style.top = '0';
-            host.style.width = '1400px';
-            host.style.height = '620px';
+            host.style.width = `${Math.round(1400 * escala)}px`;
+            host.style.height = `${Math.round(620 * escala)}px`;
             document.body.appendChild(host);
 
             let root = null;
@@ -2502,6 +2910,7 @@ function dashboard() {
                 const refs = this.construirGraficaTendenciaModalStackedAreaAmcharts(root, host, datos, {
                     intervaloForzado,
                     modoEstatico: true,
+                    escalaTexto: escalaDatos,
                 });
                 if (!refs) return '';
 
@@ -2524,12 +2933,14 @@ function dashboard() {
             const tendenciaTotal = this.normalizarDatosTendenciaTotal(datos);
             if (!Array.isArray(tendenciaTotal.series) || tendenciaTotal.series.length === 0) return '';
 
+            const escala = this.obtenerEscalaGraficasReporte();
+            const tamanoEjeReporte = this.escalarTamanoDatoReporte(12);
             const host = document.createElement('div');
             host.style.position = 'fixed';
             host.style.left = '-10000px';
             host.style.top = '0';
-            host.style.width = '1400px';
-            host.style.height = '620px';
+            host.style.width = `${Math.round(1400 * escala)}px`;
+            host.style.height = `${Math.round(620 * escala)}px`;
             document.body.appendChild(host);
 
             let root = null;
@@ -2569,6 +2980,8 @@ function dashboard() {
                     extraMax: 0.1,
                     renderer: am5xy.AxisRendererY.new(root, {}),
                 }));
+                this.agregarTituloEje(xAxis, root, 'Fecha', 'x', tamanoEjeReporte);
+                this.agregarTituloEje(yAxis, root, 'Horas', 'y', tamanoEjeReporte);
 
                 const serieTotal = chart.series.push(am5xy.LineSeries.new(root, {
                     name: 'total TM',
@@ -2618,12 +3031,15 @@ function dashboard() {
             const tendenciaNormalizada = this.normalizarDatosTendenciaPorFormato(datos);
             if (tendenciaNormalizada.series.length === 0 || tendenciaNormalizada.formatos.length === 0) return '';
 
+            const escala = this.obtenerEscalaGraficasReporte();
+            const tamanoEjeReporte = this.escalarTamanoDatoReporte(12);
+            const tamanoLeyenda = this.escalarTamanoDatoReporte(11);
             const host = document.createElement('div');
             host.style.position = 'fixed';
             host.style.left = '-10000px';
             host.style.top = '0';
-            host.style.width = '1400px';
-            host.style.height = '620px';
+            host.style.width = `${Math.round(1400 * escala)}px`;
+            host.style.height = `${Math.round(620 * escala)}px`;
             document.body.appendChild(host);
 
             let root = null;
@@ -2663,6 +3079,8 @@ function dashboard() {
                     extraMax: 0.1,
                     renderer: am5xy.AxisRendererY.new(root, {}),
                 }));
+                this.agregarTituloEje(xAxis, root, 'Fecha', 'x', tamanoEjeReporte);
+                this.agregarTituloEje(yAxis, root, 'Horas', 'y', tamanoEjeReporte);
 
                 const legendHost = chart.topAxesContainer.children.push(am5.Container.new(root, {
                     width: am5.percent(100),
@@ -2688,7 +3106,7 @@ function dashboard() {
 
                 legend.valueLabels.template.set('forceHidden', true);
                 legend.markers.template.setAll({ width: 6, height: 6, centerY: am5.p50 });
-                legend.labels.template.setAll({ fontSize: 11, fontWeight: '500' });
+                legend.labels.template.setAll({ fontSize: tamanoLeyenda, fontWeight: '500' });
 
                 for (const [indice, formato] of tendenciaNormalizada.formatos.entries()) {
                     const colorHex = this.getColorFormatoPorIndice(indice);
@@ -2876,46 +3294,20 @@ function dashboard() {
             return { series, formatos };
         },
 
-        async renderizarUptimeVsDowntimeOffscreen(datos, mime, calidad) {
+        async renderizarUptimeVsDowntimeOffscreen(datos, mime, calidad, periodo = 'mes') {
             if (!datos?.length) return '';
-            const codigoActual = this.obtenerCodigoSeleccionado();
-            const mesesMap = new Map();
-            for (const fila of datos) {
-                if (!mesesMap.has(Number(fila.Mes))) mesesMap.set(Number(fila.Mes), fila.NombreMes);
-            }
-            const meses = [...mesesMap.entries()].sort((a, b) => a[0] - b[0]).map(([mes, nombreMes]) => ({ mes, nombreMes }));
-            const codigos = [...new Set(datos.map(r => r.Codigo))];
-            const anioActual = new Date().getFullYear();
-            const porCodigo = new Map();
-            for (const c of codigos) porCodigo.set(c, new Array(meses.length).fill(0));
-            const downtimePorMes = new Array(meses.length).fill(0);
-            for (let i = 0; i < meses.length; i++) {
-                for (const fila of datos.filter(r => Number(r.Mes) === meses[i].mes)) {
-                    const v = Number(fila.TotalHoras) || 0;
-                    porCodigo.get(fila.Codigo)[i] = v;
-                    downtimePorMes[i] += v;
-                }
-            }
-            const uptimePorMes = meses.map((m, i) => (new Date(anioActual, m.mes, 0).getDate() * 24) - downtimePorMes[i]);
-            const codigoSel = codigoActual.codigo;
-            const seleccionadoPorMes = codigoSel
-                ? porCodigo.get(codigoSel) || new Array(meses.length).fill(0)
-                : new Array(meses.length).fill(0);
-            const restoPorMes = meses.map((_, indice) => {
-                let suma = 0;
-                for (const codigo of codigos) {
-                    if (codigo === codigoSel) continue;
-                    suma += porCodigo.get(codigo)[indice] || 0;
-                }
-                return suma;
-            });
+            const periodoNormalizado = ['mes', 'semana', 'dia'].includes(periodo) ? periodo : 'mes';
+            const data = this.normalizarDatosUptimeVsDowntimePorPeriodo(datos, periodoNormalizado);
+            if (!Array.isArray(data) || data.length === 0) return '';
 
+            const escala = this.obtenerEscalaGraficasReporte();
+            const tamanoEjeReporte = this.escalarTamanoDatoReporte(12);
             const host = document.createElement('div');
             host.style.position = 'fixed';
             host.style.left = '-10000px';
             host.style.top = '0';
-            host.style.width = '1200px';
-            host.style.height = '620px';
+            host.style.width = `${Math.round(1200 * escala)}px`;
+            host.style.height = `${Math.round(620 * escala)}px`;
             document.body.appendChild(host);
 
             let root = null;
@@ -2932,13 +3324,18 @@ function dashboard() {
                 }));
 
                 const xAxis = chart.xAxes.push(am5xy.CategoryAxis.new(root, {
-                    categoryField: 'mes',
+                    categoryField: 'periodo',
                     renderer: am5xy.AxisRendererX.new(root, { minGridDistance: 40 }),
                 }));
                 const yAxis = chart.yAxes.push(am5xy.ValueAxis.new(root, {
                     min: 0,
                     renderer: am5xy.AxisRendererY.new(root, {}),
                 }));
+                const etiquetaPeriodo = periodoNormalizado === 'dia'
+                    ? 'Dia'
+                    : (periodoNormalizado === 'semana' ? 'Semana' : 'Mes');
+                this.agregarTituloEje(xAxis, root, etiquetaPeriodo, 'x', tamanoEjeReporte);
+                this.agregarTituloEje(yAxis, root, 'Horas', 'y', tamanoEjeReporte);
 
                 const crearSerie = (name, field, colorHex) => {
                     const color = am5.color(colorHex);
@@ -2948,19 +3345,12 @@ function dashboard() {
                         yAxis,
                         stacked: true,
                         valueYField: field,
-                        categoryXField: 'mes',
+                        categoryXField: 'periodo',
                     }));
                     serie.columns.template.setAll({ fill: color, stroke: color, width: am5.percent(88) });
                     return serie;
                 };
-
-                const data = meses.map((m, indice) => ({
-                    mes: m.nombreMes,
-                    uptime: Number(uptimePorMes[indice] || 0),
-                    tmSeleccionado: Number(seleccionadoPorMes[indice] || 0),
-                    otrosTm: Number(restoPorMes[indice] || 0),
-                }));
-
+                const codigoSel = this.obtenerCodigoSeleccionado().codigo;
                 const serieUptime = crearSerie('Uptime', 'uptime', '#22c55e');
                 const serieTm = codigoSel ? crearSerie(`TM ${codigoSel}`, 'tmSeleccionado', '#f97316') : null;
                 const serieOtros = crearSerie('Otros TM', 'otrosTm', '#6b7280');
@@ -2971,7 +3361,100 @@ function dashboard() {
                 serieOtros.data.setAll(data);
 
                 exporting = am5plugins_exporting.Exporting.new(root, {
-                    filePrefix: 'uptime_vs_downtime_pdf',
+                    filePrefix: `uptime_vs_downtime_${periodoNormalizado}_pdf`,
+                    pngOptions: { quality: 1 },
+                });
+
+                await new Promise(requestAnimationFrame);
+                await new Promise(requestAnimationFrame);
+                return await this.obtenerDataUriDesdeExporting(exporting, host, 'png');
+            } finally {
+                if (exporting && typeof exporting.dispose === 'function') exporting.dispose();
+                if (root && typeof root.dispose === 'function') root.dispose();
+                host.remove();
+            }
+        },
+
+        async renderizarHistogramaEstadisticasOffscreen(tipo = 'downtime', mime, calidad) {
+            const clave = tipo === 'uptime' ? 'uptime' : 'downtime';
+            const esUptime = clave === 'uptime';
+            const bins = Array.isArray(this.datosEstadisticas?.[clave]?.bins) ? this.datosEstadisticas[clave].bins : [];
+            if (!bins.length) return '';
+
+            const escala = this.obtenerEscalaGraficasReporte();
+            const tamanoEjeReporte = this.escalarTamanoDatoReporte(12);
+            const host = document.createElement('div');
+            host.style.position = 'fixed';
+            host.style.left = '-10000px';
+            host.style.top = '0';
+            host.style.width = `${Math.round(1200 * escala)}px`;
+            host.style.height = `${Math.round(620 * escala)}px`;
+            document.body.appendChild(host);
+
+            let root = null;
+            let exporting = null;
+
+            try {
+                root = am5.Root.new(host);
+                root.setThemes([am5themes_Animated.new(root)]);
+
+                const chart = root.container.children.push(am5xy.XYChart.new(root, {
+                    panX: false,
+                    panY: false,
+                    wheelX: 'none',
+                    wheelY: 'none',
+                }));
+
+                const xAxis = chart.xAxes.push(am5xy.CategoryAxis.new(root, {
+                    categoryField: 'intervalo',
+                    renderer: am5xy.AxisRendererX.new(root, { minGridDistance: 40 }),
+                }));
+                xAxis.get('renderer').labels.template.setAll({
+                    rotation: -25,
+                    centerY: am5.p50,
+                    centerX: am5.p100,
+                    oversizedBehavior: 'truncate',
+                    maxWidth: 90,
+                });
+
+                const yAxis = chart.yAxes.push(am5xy.ValueAxis.new(root, {
+                    min: 0,
+                    strictMinMax: false,
+                    renderer: am5xy.AxisRendererY.new(root, {}),
+                }));
+
+                this.agregarTituloEje(xAxis, root, 'Intervalo (horas)', 'x', tamanoEjeReporte);
+                this.agregarTituloEje(yAxis, root, 'Frecuencia', 'y', tamanoEjeReporte);
+
+                const etiqueta = esUptime ? 'Uptime (Horas)' : 'Downtime (Horas)';
+                const color = am5.color(esUptime ? '#2ecc71' : '#e74c3c');
+                const series = chart.series.push(am5xy.ColumnSeries.new(root, {
+                    name: etiqueta,
+                    xAxis,
+                    yAxis,
+                    valueYField: 'frecuencia',
+                    categoryXField: 'intervalo',
+                    tooltip: am5.Tooltip.new(root, {
+                        labelText: '[bold]{name}[/]\n{categoryX}\nFrecuencia: {valueY}',
+                    }),
+                }));
+
+                series.columns.template.setAll({
+                    fill: color,
+                    stroke: color,
+                    width: am5.percent(88),
+                });
+
+                const data = bins.map((b) => ({
+                    intervalo: `${Number(b.inicio).toFixed(2)} - ${Number(b.fin).toFixed(2)}`,
+                    frecuencia: Number(b.frecuencia || 0),
+                }));
+
+                xAxis.data.setAll(data);
+                series.data.setAll(data);
+
+                exporting = am5plugins_exporting.Exporting.new(root, {
+                    filePrefix: esUptime ? 'estadisticas_uptime_pdf' : 'estadisticas_downtime_pdf',
                     pngOptions: { quality: 1 },
                 });
 
@@ -2993,6 +3476,8 @@ function dashboard() {
             const calidad = this.normalizarCalidadImagenPdf();
             this._datosRiesgoExportacion = [];
             this._filasTendenciaExportacion = [];
+            this._imgEstadisticasDowntimeOffscreen = '';
+            this._imgEstadisticasUptimeOffscreen = '';
 
             // Lee los filtros del modal, no del dashboard principal
             const modal = this.modalExportarReporte;
@@ -3008,12 +3493,15 @@ function dashboard() {
             const plantaPond  = fPond.planta      || '';
             const equipoPond  = fPond.equipo      || '';
             const progPond    = fPond.programado  || '';
+            const asigPond    = fPond.asignacion  || '';
             const plantaRiesg = fRiesg.planta     || '';
             const equipoRiesg = fRiesg.equipo     || '';
             const progRiesg   = fRiesg.programado || '';
+            const asigRiesg   = fRiesg.asignacion || '';
             const plantaTend  = fTend.planta      || '';
             const equipoTend  = fTend.equipo      || '';
             const progTend    = fTend.programado  || '';
+            const asigTend    = fTend.asignacion  || '';
             const codigosTendencia = Array.isArray(fTend.codigos) && fTend.codigos.length > 0
                 ? fTend.codigos.map(codigo => String(codigo).trim()).filter(Boolean)
                 : [];
@@ -3021,6 +3509,7 @@ function dashboard() {
             const plantaEstad = fEstad.planta     || '';
             const equipoEstad = fEstad.equipo     || '';
             const progEstad   = fEstad.programado || '';
+            const asigEstad   = fEstad.asignacion || '';
             const codigosEstad = Array.isArray(fEstad.codigos) && fEstad.codigos.length > 0
                 ? fEstad.codigos.join(',')
                 : (fEstad.codigo || '');
@@ -3035,6 +3524,7 @@ function dashboard() {
                 const params = new URLSearchParams({ fechaIni, fechaFin, pesoHoras, pesoEventos });
                 if (plantaPond)  params.set('planta',     plantaPond);
                 if (progPond)    params.set('programado', progPond);
+                if (asigPond)    params.set('asignacion', asigPond);
                 const res = await fetch(`api/ponderacion.php?${params}`);
                 if (res.ok) {
                     const datos = await res.json();
@@ -3048,6 +3538,7 @@ function dashboard() {
                 params.set('planta', plantaRiesg);
                 params.set('equipo', equipoRiesg);
                 if (progRiesg) params.set('programado', progRiesg);
+                if (asigRiesg) params.set('asignacion', asigRiesg);
                 const res = await fetch(`api/riesgo.php?${params}`);
                 if (res.ok) {
                     const datos = await res.json();
@@ -3063,6 +3554,7 @@ function dashboard() {
                 if (plantaTend) paramsTendencia.set('planta', plantaTend);
                 if (equipoTend) paramsTendencia.set('equipo', equipoTend);
                 if (progTend) paramsTendencia.set('programado', progTend);
+                if (asigTend) paramsTendencia.set('asignacion', asigTend);
 
                 const resTendencia = await fetch(`api/tendencia.php?${paramsTendencia}`);
                 if (resTendencia.ok) {
@@ -3086,6 +3578,7 @@ function dashboard() {
                 if (plantaEstad) paramsBase.set('planta', plantaEstad);
                 if (equipoEstad) paramsBase.set('equipo', equipoEstad);
                 if (progEstad) paramsBase.set('programado', progEstad);
+                if (asigEstad) paramsBase.set('asignacion', asigEstad);
 
                 const [resUvD, resDt, resUt] = await Promise.all([
                     fetch(`api/uptime_vs_downtime.php?${paramsBase}`),
@@ -3095,13 +3588,24 @@ function dashboard() {
 
                 if (resUvD.ok) {
                     const datos = await resUvD.json();
-                    this._imgUptimeVsDowntimeOffscreen = await this.renderizarUptimeVsDowntimeOffscreen(datos, mime, calidad);
+                    this._imgUptimeVsDowntimeMesOffscreen = await this.renderizarUptimeVsDowntimeOffscreen(datos, mime, calidad, 'mes');
+                    this._imgUptimeVsDowntimeSemanaOffscreen = await this.renderizarUptimeVsDowntimeOffscreen(datos, mime, calidad, 'semana');
+                    this._imgUptimeVsDowntimeDiaOffscreen = await this.renderizarUptimeVsDowntimeOffscreen(datos, mime, calidad, 'dia');
+                    this._imgUptimeVsDowntimeOffscreen = this._imgUptimeVsDowntimeMesOffscreen;
                 }
                 if (resDt.ok && resUt.ok) {
                     const [dataDt, dataUt] = await Promise.all([resDt.json(), resUt.json()]);
                     if (!dataDt.error && !dataUt.error) {
                         this.datosEstadisticas = { downtime: dataDt, uptime: dataUt };
+                        this._imgEstadisticasDowntimeOffscreen = await this.renderizarHistogramaEstadisticasOffscreen('downtime', mime, calidad);
+                        this._imgEstadisticasUptimeOffscreen = await this.renderizarHistogramaEstadisticasOffscreen('uptime', mime, calidad);
+                    } else {
+                        this._imgEstadisticasDowntimeOffscreen = '';
+                        this._imgEstadisticasUptimeOffscreen = '';
                     }
+                } else {
+                    this._imgEstadisticasDowntimeOffscreen = '';
+                    this._imgEstadisticasUptimeOffscreen = '';
                 }
             }
         },
@@ -3123,7 +3627,7 @@ function dashboard() {
                 ...payloadBase,
                 contrato: 'exportacion-unificada',
                 endpoint: 'api/exportar_reporte',
-                orden: ['ponderacion', 'riesgo', 'tendencia_mes', 'tendencia_semana', 'tendencia_dia', 'uptime_vs_downtime', 'estadisticas'],
+                orden: ['ponderacion', 'riesgo', 'tendencia_mes', 'tendencia_semana', 'tendencia_dia', 'uptime_vs_downtime_mes', 'uptime_vs_downtime_semana', 'uptime_vs_downtime_dia', 'estadisticas_downtime', 'estadisticas_uptime', 'estadisticas'],
                 opcionesPdf,
                 seccionesPdf: this.construirSeccionesReportePdf(opcionesPdf),
             };
@@ -3216,6 +3720,7 @@ function dashboard() {
                 if (filtros.planta) params.set('planta', filtros.planta);
                 if (filtros.fechaFin) params.set('fechaFin', filtros.fechaFin);
                 if (filtros.programado) params.set('programado', filtros.programado);
+                if (filtros.asignacion) params.set('asignacion', filtros.asignacion);
 
                 const res = await fetch(`api/opciones_equipos.php?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -3250,6 +3755,7 @@ function dashboard() {
                 if (consulta.fechaIni) params.set('fechaIni', consulta.fechaIni);
                 if (consulta.fechaFin) params.set('fechaFin', consulta.fechaFin);
                 if (consulta.programado) params.set('programado', consulta.programado);
+                if (consulta.asignacion) params.set('asignacion', consulta.asignacion);
 
                 const res = await fetch(`api/opciones_codigos.php?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -3378,6 +3884,7 @@ function dashboard() {
                 String(this.filtros.planta || ''),
                 String(this.filtros.equipo || ''),
                 String(this.filtros.programado || ''),
+                String(this.filtros.asignacion || ''),
                 codigos.join(','),
                 String(codigoActual.codigo || ''),
                 vista === 'tendencia' ? String(this.periodoTendencia || '') : '',
@@ -3434,6 +3941,9 @@ function dashboard() {
             this.paso = this.pasoDesdeVista(vista);
             this.mensajeVista = '';
             await this.cargarOpcionesEquipos();
+            if (vista === 'riesgo') {
+                await this.cargarOpcionesCodigos();
+            }
             await this.cargarVistaActual();
         },
 
@@ -3521,6 +4031,7 @@ function dashboard() {
             this.seleccion.descripcion = null;
             // Vuelve a pedir equipos y códigos porque la planta cambia el universo de opciones disponibles.
             this.cargarOpcionesEquipos();
+            this.cargarOpcionesAsignaciones();
             this.cargarOpcionesCodigos();
             if (this.hayModalExportacionAbierto()) this.sincronizarModalExportacionDrilldown();
             this.aplicarFiltros();
@@ -3535,6 +4046,7 @@ function dashboard() {
             this.seleccion.codigo = null;
             this.seleccion.descripcion = null;
             // Vuelve a pedir códigos porque el equipo ya reduce el conjunto que tiene sentido mostrar.
+            this.cargarOpcionesAsignaciones();
             this.cargarOpcionesCodigos();
             if (this.hayModalExportacionAbierto()) this.sincronizarModalExportacionDrilldown();
             this.aplicarFiltros();
@@ -3542,21 +4054,36 @@ function dashboard() {
 
         // Reaplica el filtro cuando cambia el estado de programado.
         onCambioProgramado() {
+            this.cargarOpcionesAsignaciones();
             if (this.hayModalExportacionAbierto()) this.sincronizarModalExportacionDrilldown();
             this.aplicarFiltros();
         },
 
+        onCambioAsignacion() {
+            this.cargarOpcionesEquipos();
+            this.cargarOpcionesCodigos();
+            if (this.hayModalExportacionAbierto()) this.sincronizarModalExportacionDrilldown();
+            this.aplicarFiltros();
+        },
+
+        obtenerCodigosDesdeFiltrosActivos() {
+            const opciones = Array.isArray(this.opcionesCodigos) ? this.opcionesCodigos : [];
+            return [...new Set(opciones.map((item) => String(item?.Codigo || '').trim()).filter(Boolean))];
+        },
+
                 /* == Gestión de códigos seleccionados ==
                      Mantiene un único TM activo para las gráficas de tendencia y estadísticas. */
-        agregarCodigoDesdeSelect(select) {
+        async agregarCodigoDesdeSelect(select) {
             const valor = select ? String(select.value || '').trim() : '';
             if (!valor) return;
 
             const esRiesgo = this.vistaActiva === 'riesgo';
+            await this.cargarOpcionesCodigos();
             const opciones = Array.isArray(this.opcionesCodigos) ? this.opcionesCodigos : [];
 
             if (valor === '__TODOS__') {
-                const codigos = opciones.map(item => item.Codigo).filter(Boolean);
+                const codigos = this.obtenerCodigosDesdeFiltrosActivos();
+
                 this.filtros.codigos = [...new Set(codigos)];
                 this.filtros.codigo = this.filtros.codigos.join(',');
                 this.filtros.descripcion = '';
@@ -3593,7 +4120,8 @@ function dashboard() {
 
             if (this.hayModalExportacionAbierto()) this.sincronizarModalExportacionDrilldown();
             if (esRiesgo) {
-                this.cargarRiesgo(false);
+                const omitirFiltroCodigo = valor === '__TODOS__';
+                this.cargarRiesgo(false, omitirFiltroCodigo);
                 return;
             }
             this.aplicarFiltros();
@@ -3639,6 +4167,7 @@ function dashboard() {
             this.filtros.planta = '';
             this.filtros.equipo = '';
             this.filtros.programado = '';
+            this.filtros.asignacion = '';
             this.seleccion.planta = null;
             this.seleccion.equipo = null;
 
@@ -4265,6 +4794,8 @@ function dashboard() {
             yAxis.get('renderer').labels.template.setAll({
                 fontSize: 10,
             });
+            this.agregarTituloEje(xAxis, root, 'Fecha', 'x');
+            this.agregarTituloEje(yAxis, root, 'Horas', 'y');
 
             const legendHost = chart.topAxesContainer.children.push(am5.Container.new(root, {
                 width: am5.percent(100),
@@ -4464,6 +4995,8 @@ function dashboard() {
             yAxis.get('renderer').labels.template.setAll({
                 fontSize: 10,
             });
+            this.agregarTituloEje(xAxis, root, 'Fecha', 'x');
+            this.agregarTituloEje(yAxis, root, 'Horas', 'y');
 
             chart.set('cursor', am5xy.XYCursor.new(root, { behavior: 'zoomX' }));
             chart.set('scrollbarX', am5.Scrollbar.new(root, { orientation: 'horizontal' }));
@@ -4569,6 +5102,7 @@ function dashboard() {
 
             if (this.filtros.planta) params.set('planta', this.filtros.planta);
             if (this.filtros.programado) params.set('programado', this.filtros.programado);
+            if (this.filtros.asignacion) params.set('asignacion', this.filtros.asignacion);
             try {
                 const res = await fetch(`api/ponderacion.php?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -4681,6 +5215,7 @@ function dashboard() {
                 if (this.filtros.fechaIni) params.set('fechaIni', this.filtros.fechaIni);
                 if (this.filtros.fechaFin) params.set('fechaFin', this.filtros.fechaFin);
                 if (this.filtros.programado) params.set('programado', this.filtros.programado);
+                if (this.filtros.asignacion) params.set('asignacion', this.filtros.asignacion);
 
                 const res = await fetch(`api/opciones_equipos.php?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -4703,6 +5238,29 @@ function dashboard() {
             }
         },
 
+        async cargarOpcionesAsignaciones() {
+            try {
+                const params = new URLSearchParams();
+                if (this.filtros.planta) params.set('planta', this.filtros.planta);
+                if (this.filtros.equipo) params.set('equipo', this.filtros.equipo);
+                if (this.filtros.fechaIni) params.set('fechaIni', this.filtros.fechaIni);
+                if (this.filtros.fechaFin) params.set('fechaFin', this.filtros.fechaFin);
+                if (this.filtros.programado) params.set('programado', this.filtros.programado);
+
+                const res = await fetch(`api/opciones_asignaciones.php?${params}`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const lista = await res.json();
+                this.opcionesAsignaciones = Array.isArray(lista) ? lista.filter(Boolean) : [];
+
+                if (this.filtros.asignacion && !this.opcionesAsignaciones.includes(this.filtros.asignacion)) {
+                    this.filtros.asignacion = '';
+                }
+            } catch (err) {
+                console.error('Error cargando asignaciones:', err);
+                this.opcionesAsignaciones = [];
+            }
+        },
+
         async cargarOpcionesCodigos(q = '') {
             try {
                 const params = new URLSearchParams();
@@ -4711,6 +5269,7 @@ function dashboard() {
                 }
                 if (this.filtros.equipo) params.set('equipo', this.filtros.equipo);
                 if (this.filtros.programado) params.set('programado', this.filtros.programado);
+                if (this.filtros.asignacion) params.set('asignacion', this.filtros.asignacion);
                 if (this.filtros.fechaIni) params.set('fechaIni', this.filtros.fechaIni);
                 if (this.filtros.fechaFin) params.set('fechaFin', this.filtros.fechaFin);
                 if (q) params.set('q', q);
@@ -4725,6 +5284,8 @@ function dashboard() {
         },
 
         normalizarOpcionesCodigos(lista, incluirTodos = false, etiquetaTodos = 'Todos los códigos de TM') {
+            // Helper principal de catálogos TM (similares: opcionesCodigosParaSelect/opcionesCodigosParaExportacion).
+            // Normaliza, elimina duplicados y agrega opción "todos" cuando aplica.
             const result = [];
             const vistos = new Set();
 
@@ -4734,6 +5295,7 @@ function dashboard() {
 
             for (const item of Array.isArray(lista) ? lista : []) {
                 const codigo = String(item?.Codigo ?? '').trim();
+                // Evita códigos vacíos o repetidos que confunden el selector.
                 if (!codigo || vistos.has(codigo)) continue;
                 vistos.add(codigo);
                 result.push({
@@ -4798,7 +5360,112 @@ function dashboard() {
             this.chipsCodigosAbiertos = !this.chipsCodigosAbiertos;
         },
 
-        async dibujarUptimeVsDowntime(datos) {
+        construirHorasDisponiblesPorPeriodo(periodo = 'mes') {
+            const horasPorPeriodo = new Map();
+            const fechaIni = String(this.filtros.fechaIni || '').trim();
+            const fechaFin = String(this.filtros.fechaFin || '').trim();
+
+            if (!fechaIni || !fechaFin) return horasPorPeriodo;
+
+            const inicio = new Date(`${fechaIni}T00:00:00Z`);
+            const fin = new Date(`${fechaFin}T00:00:00Z`);
+            if (Number.isNaN(inicio.getTime()) || Number.isNaN(fin.getTime()) || inicio > fin) {
+                return horasPorPeriodo;
+            }
+
+            for (let cursor = new Date(inicio); cursor <= fin; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
+                const fechaTs = cursor.getTime();
+                const clavePeriodo = this.obtenerClavePeriodoTendencia(fechaTs, periodo);
+                if (!clavePeriodo || !clavePeriodo.clave) continue;
+
+                const existente = Number(horasPorPeriodo.get(clavePeriodo.clave) || 0);
+                horasPorPeriodo.set(clavePeriodo.clave, existente + 24);
+            }
+
+            return horasPorPeriodo;
+        },
+
+        normalizarDatosUptimeVsDowntimePorPeriodo(datos = [], periodo = 'mes') {
+            const lista = Array.isArray(datos) ? datos : [];
+            const codigoActual = this.obtenerCodigoSeleccionado();
+            const codigoSeleccionado = String(codigoActual.codigo || '').trim();
+            const horasPorPeriodo = this.construirHorasDisponiblesPorPeriodo(periodo);
+
+            const agregado = new Map();
+            const codigos = new Set();
+
+            for (const fila of lista) {
+                const fechaTexto = String(fila?.Fecha || '').trim();
+                const codigo = String(fila?.Codigo || '').trim();
+                if (!fechaTexto || !codigo) continue;
+
+                const fechaTs = new Date(`${fechaTexto}T00:00:00Z`).getTime();
+                if (!Number.isFinite(fechaTs) || fechaTs <= 0) continue;
+
+                const clavePeriodo = this.obtenerClavePeriodoTendencia(fechaTs, periodo);
+                if (!clavePeriodo || !clavePeriodo.clave) continue;
+
+                codigos.add(codigo);
+
+                const actual = agregado.get(clavePeriodo.clave) || {
+                    clave: clavePeriodo.clave,
+                    etiqueta: clavePeriodo.etiqueta,
+                    downtimeTotal: 0,
+                    porCodigo: new Map(),
+                };
+
+                const valor = Number(fila?.TotalHoras || 0);
+                actual.downtimeTotal += valor;
+                actual.porCodigo.set(codigo, Number(actual.porCodigo.get(codigo) || 0) + valor);
+                agregado.set(clavePeriodo.clave, actual);
+            }
+
+            const clavesPeriodo = [...new Set([
+                ...horasPorPeriodo.keys(),
+                ...agregado.keys(),
+            ])].sort();
+
+            return clavesPeriodo.map((clave) => {
+                const base = agregado.get(clave) || {
+                    clave,
+                    etiqueta: clave,
+                    downtimeTotal: 0,
+                    porCodigo: new Map(),
+                };
+
+                const totalHorasPeriodo = Number(horasPorPeriodo.get(clave) || 0);
+                const tmSeleccionado = codigoSeleccionado
+                    ? Number(base.porCodigo.get(codigoSeleccionado) || 0)
+                    : 0;
+
+                let otrosTm = 0;
+                for (const codigo of codigos) {
+                    if (codigo === codigoSeleccionado) continue;
+                    otrosTm += Number(base.porCodigo.get(codigo) || 0);
+                }
+
+                const downtimeTotal = Number(base.downtimeTotal || 0);
+                const uptime = Math.max(0, totalHorasPeriodo - downtimeTotal);
+
+                return {
+                    periodo: String(base.etiqueta || clave),
+                    uptime,
+                    tmSeleccionado,
+                    otrosTm,
+                };
+            });
+        },
+
+        async cambiarPeriodoUptime(periodo) {
+            const periodoNormalizado = ['mes', 'semana', 'dia'].includes(periodo) ? periodo : 'mes';
+            this.periodoUptime = periodoNormalizado;
+
+            if (this.modalTendencia?.abierto && this.modalTendencia?.tipo === 'uptime' && Array.isArray(this.datosUptimeVsDowntime) && this.datosUptimeVsDowntime.length > 0) {
+                await this.dibujarUptimeVsDowntime(this.datosUptimeVsDowntime, this.periodoUptime);
+            }
+        },
+
+        async dibujarUptimeVsDowntime(datos, periodo = this.periodoUptime) {
             if (this.charts.uptimeVsDowntime) this.charts.uptimeVsDowntime.destroy();
 
             await this.esperarRender();
@@ -4819,62 +5486,12 @@ function dashboard() {
                 return;
             }
 
-            const mesesMap = new Map();
-            for (const fila of datos) {
-                if (!mesesMap.has(Number(fila.Mes))) {
-                    mesesMap.set(Number(fila.Mes), fila.NombreMes);
-                }
+            const periodoNormalizado = ['mes', 'semana', 'dia'].includes(periodo) ? periodo : 'mes';
+            const data = this.normalizarDatosUptimeVsDowntimePorPeriodo(datos, periodoNormalizado);
+            if (!Array.isArray(data) || data.length === 0) {
+                console.warn('No hay datos normalizados para uptime vs downtime');
+                return;
             }
-
-            const meses = [...mesesMap.entries()]
-                .sort((a, b) => a[0] - b[0])
-                .map(([mes, nombreMes]) => ({ mes, nombreMes }));
-
-            const codigos = [...new Set(datos.map(row => row.Codigo))];
-            const anioActual = new Date().getFullYear();
-
-            const porCodigo = new Map();
-            for (const codigo of codigos) {
-                porCodigo.set(codigo, new Array(meses.length).fill(0));
-            }
-
-            const downtimePorMes = new Array(meses.length).fill(0);
-
-            for (let indice = 0; indice < meses.length; indice++) {
-                const mes = meses[indice].mes;
-                const filasMes = datos.filter(row => Number(row.Mes) === Number(mes));
-
-                for (const fila of filasMes) {
-                    const valor = Number(fila.TotalHoras) || 0;
-                    porCodigo.get(fila.Codigo)[indice] = valor;
-                    downtimePorMes[indice] += valor;
-                }
-            }
-
-            const uptimePorMes = meses.map((m, indice) => {
-                const diasDelMes = new Date(anioActual, m.mes, 0).getDate();
-                return (diasDelMes * 24) - downtimePorMes[indice];
-            });
-
-            const codigoSeleccionado = codigoActual.codigo;
-            const seleccionadoPorMes = codigoSeleccionado
-                ? porCodigo.get(codigoSeleccionado) || new Array(meses.length).fill(0)
-                : new Array(meses.length).fill(0);
-            const restoPorMes = meses.map((_, indice) => {
-                let suma = 0;
-                for (const codigo of codigos) {
-                    if (codigo === codigoSeleccionado) continue;
-                    suma += porCodigo.get(codigo)[indice] || 0;
-                }
-                return suma;
-            });
-
-            const data = meses.map((m, indice) => ({
-                mes: m.nombreMes,
-                uptime: Number(uptimePorMes[indice] || 0),
-                tmSeleccionado: Number(seleccionadoPorMes[indice] || 0),
-                otrosTm: Number(restoPorMes[indice] || 0),
-            }));
 
             const root = am5.Root.new(host);
             root.setThemes([am5themes_Animated.new(root)]);
@@ -4884,17 +5501,31 @@ function dashboard() {
                 panY: false,
                 wheelX: 'none',
                 wheelY: 'none',
+                layout: root.verticalLayout,
             }));
 
             const xAxis = chart.xAxes.push(am5xy.CategoryAxis.new(root, {
-                categoryField: 'mes',
+                categoryField: 'periodo',
                 renderer: am5xy.AxisRendererX.new(root, { minGridDistance: 40 }),
             }));
+            xAxis.get('renderer').labels.template.setAll({
+                rotation: -35,
+                centerY: am5.p50,
+                centerX: am5.p100,
+                oversizedBehavior: 'truncate',
+                maxWidth: 90,
+            });
 
             const yAxis = chart.yAxes.push(am5xy.ValueAxis.new(root, {
                 min: 0,
+                extraMax: 0.12,
                 renderer: am5xy.AxisRendererY.new(root, {}),
             }));
+            const etiquetaPeriodo = periodoNormalizado === 'dia'
+                ? 'Dia'
+                : (periodoNormalizado === 'semana' ? 'Semana' : 'Mes');
+            this.agregarTituloEje(xAxis, root, etiquetaPeriodo, 'x');
+            this.agregarTituloEje(yAxis, root, 'Horas', 'y');
 
             const crearSerie = (name, field, colorHex) => {
                 const color = am5.color(colorHex);
@@ -4904,7 +5535,7 @@ function dashboard() {
                     yAxis,
                     stacked: true,
                     valueYField: field,
-                    categoryXField: 'mes',
+                    categoryXField: 'periodo',
                     tooltip: am5.Tooltip.new(root, {
                         labelText: '[bold]{name}[/]\n{categoryX}: {valueY.formatNumber("#,##0.00")} h',
                     }),
@@ -4919,8 +5550,8 @@ function dashboard() {
 
             const serieUptime = crearSerie('Uptime', 'uptime', '#22c55e');
             let serieTm = null;
-            if (codigoSeleccionado) {
-                serieTm = crearSerie(`TM ${codigoSeleccionado}`, 'tmSeleccionado', '#f97316');
+            if (codigoActual.codigo) {
+                serieTm = crearSerie(`TM ${codigoActual.codigo}`, 'tmSeleccionado', '#f97316');
             }
             const serieOtros = crearSerie('Otros TM', 'otrosTm', '#6b7280');
 
@@ -4929,9 +5560,10 @@ function dashboard() {
             if (serieTm) serieTm.data.setAll(data);
             serieOtros.data.setAll(data);
 
-            const legend = chart.children.push(am5.Legend.new(root, {
+            const legend = chart.children.unshift(am5.Legend.new(root, {
                 centerX: am5.p50,
                 x: am5.p50,
+                marginBottom: 8,
             }));
             const legendData = [serieUptime, ...(serieTm ? [serieTm] : []), serieOtros];
             legend.data.setAll(legendData);
@@ -4957,7 +5589,7 @@ function dashboard() {
                 botonDescargaUptimeVsDowntime.onclick = async () => {
                     const titulo = this.tituloGrafica('tendencia', this.tituloUptimeReincidencia());
                     const dataUri = await this.obtenerDataUriDesdeExporting(this.charts.uptimeVsDowntime.exporting, host, 'png');
-                    this.descargarDataUriConTitulo(dataUri, 'uptime_vs_downtime.png', titulo);
+                    this.descargarDataUriConTitulo(dataUri, `uptime_vs_downtime_${periodoNormalizado}.png`, titulo);
                 };
             }
         },
@@ -5030,6 +5662,8 @@ function dashboard() {
                 min: 0,
                 renderer: am5xy.AxisRendererX.new(root, {}),
             }));
+            this.agregarTituloEje(xAxis, root, 'Ponderacion', 'x');
+            this.agregarTituloEje(yAxis, root, 'Equipo', 'y');
 
             const series = chart.series.push(am5xy.ColumnSeries.new(root, {
                 name: 'Ponderación',
@@ -5053,7 +5687,7 @@ function dashboard() {
             yAxis.data.setAll(data);
             series.data.setAll(data);
 
-            series.columns.template.events.on('click', (ev) => {
+            series.columns.template.events.on('click', async (ev) => {
                 const dataItem = ev?.target?.dataItem;
                 const equipo = dataItem?.dataContext;
                 if (!equipo) return;
@@ -5067,6 +5701,7 @@ function dashboard() {
                 this.seleccion.codigo = null;
                 this.seleccion.descripcion = null;
                 this.sincronizarCodigoSeleccionado('', '');
+                await this.cargarOpcionesCodigos();
                 this.seleccionarVista('riesgo');
             });
 
@@ -5119,7 +5754,7 @@ function dashboard() {
         // - Y: Cantidad de eventos/incidencias (eje vertical)
         // Cuadrante superior-derecho = máxima prioridad de atención.
         // Opcional: filtrar por código(s) específico para drilldown desde otras vistas.
-        async cargarRiesgo(sincronizarDrilldown = true) {
+        async cargarRiesgo(sincronizarDrilldown = true, omitirFiltroCodigo = false) {
             if (!this.filtros.planta || !this.filtros.equipo) {
                 const sinEquiposDisponibles = !this.filtros.equipo
                     && Array.isArray(this.opcionesEquipos)
@@ -5145,15 +5780,10 @@ function dashboard() {
             if (this.filtros.planta) params.set('planta', this.filtros.planta);
             if (this.filtros.equipo) params.set('equipo', this.filtros.equipo);
             if (this.filtros.programado) params.set('programado', this.filtros.programado);
+            if (this.filtros.asignacion) params.set('asignacion', this.filtros.asignacion);
 
-            if (Array.isArray(this.filtros.codigos) && this.filtros.codigos.length > 0) {
+            if (!omitirFiltroCodigo && Array.isArray(this.filtros.codigos) && this.filtros.codigos.length > 0) {
                 params.set('codigo', this.filtros.codigos.join(','));
-            } else {
-                const codigoActual = this.obtenerCodigoSeleccionado();
-                if (codigoActual.codigo) {
-                    params.set('codigo', codigoActual.codigo);
-                    params.set('descripcion', codigoActual.descripcion || '');
-                }
             }
 
             try {
@@ -5162,8 +5792,19 @@ function dashboard() {
                 const data = await res.json();
                 const lista = Array.isArray(data) ? data : [];
                 this.datosRiesgo = lista;
+                // Reinicia paginacion de la tabla indice al refrescar datos.
+                this.riesgoTablaPaginaActual = 1;
+                if (this.riesgoCodigoResaltado) {
+                    const codigoResaltado = this.normalizarCodigoRiesgo(this.riesgoCodigoResaltado);
+                    const existeSeleccion = lista.some((fila) => this.normalizarCodigoRiesgo(fila?.Codigo || '') === codigoResaltado);
+                    if (!existeSeleccion) {
+                        // Evita mantener una seleccion que ya no existe con los nuevos filtros.
+                        this.riesgoCodigoResaltado = '';
+                    }
+                }
 
                 if (lista.length === 0) {
+                    this.riesgoCodigoResaltado = '';
                     this.mensajeVista = 'No hay datos de riesgo para los filtros seleccionados.';
                     if (this.charts.riesgo) {
                         this.charts.riesgo.destroy();
@@ -5177,6 +5818,7 @@ function dashboard() {
                 const codigosDelDrillDown = [...new Set(lista.map(fila => fila.Codigo).filter(Boolean))];
 
                 if (sincronizarDrilldown) {
+                    // Sincroniza el primer codigo para mantener continuidad entre vistas.
                     this.filtros.codigos = [...codigosDelDrillDown];
                     const primero = this.filtros.codigos[0] || '';
                     const descripcionPrincipal = primero ? (this.opcionesCodigos.find(item => item.Codigo === primero)?.Descripcion || '') : '';
@@ -5207,21 +5849,37 @@ function dashboard() {
             contenedor.innerHTML = '';
             const host = contenedor;
 
-            const scatterData = (Array.isArray(datos) ? datos : []).map((d, indice) => ({
-                x: Number(d?.TotalHoras ?? 0),
-                y: Number(d?.TotalEventos ?? 0),
-                indice: indice + 1,
-                codigo: d?.Codigo,
-                descripcion: d?.Descripcion,
-            })).filter((punto) => Number.isFinite(punto.x) && Number.isFinite(punto.y));
+            // Aplica filtro visual por codigo resaltado sin perder referencia al dataset original.
+            const datosGrafica = this.obtenerDatosRiesgoParaGrafica(datos);
+
+            const scatterData = (Array.isArray(datosGrafica) ? datosGrafica : []).map((d, indice) => {
+                const indicePunto = Number(d?.__indiceOriginal || (indice + 1));
+                const codigoPunto = String(d?.Codigo || '').trim();
+                return {
+                    x: Number(d?.TotalHoras ?? 0),
+                    y: Number(d?.TotalEventos ?? 0),
+                    indice: indicePunto,
+                    codigo: codigoPunto,
+                    tituloTooltip: `[${indicePunto}] ${codigoPunto}`,
+                    descripcion: d?.Descripcion,
+                };
+            }).filter((punto) => Number.isFinite(punto.x) && Number.isFinite(punto.y));
 
             if (scatterData.length === 0) {
                 this.mensajeVista = 'No hay puntos validos para dibujar la grafica de riesgo.';
                 return;
             }
 
-            const maxX = scatterData.reduce((m, p) => Math.max(m, Number(p.x || 0)), 0);
-            const maxY = scatterData.reduce((m, p) => Math.max(m, Number(p.y || 0)), 0);
+            const scatterDataEscala = (Array.isArray(datos) ? datos : []).map((fila) => ({
+                x: Number(fila?.TotalHoras ?? 0),
+                y: Number(fila?.TotalEventos ?? 0),
+            })).filter((punto) => Number.isFinite(punto.x) && Number.isFinite(punto.y));
+
+            // La escala de ejes se calcula con todos los datos para evitar "movimiento" de puntos filtrados.
+            const maxX = (scatterDataEscala.length > 0 ? scatterDataEscala : scatterData)
+                .reduce((m, p) => Math.max(m, Number(p.x || 0)), 0);
+            const maxY = (scatterDataEscala.length > 0 ? scatterDataEscala : scatterData)
+                .reduce((m, p) => Math.max(m, Number(p.y || 0)), 0);
 
             const root = am5.Root.new(host);
             root.setThemes([am5themes_Animated.new(root)]);
@@ -5247,8 +5905,19 @@ function dashboard() {
                 extraMax: 0.05,
                 renderer: am5xy.AxisRendererY.new(root, {}),
             }));
+            this.agregarTituloEje(xAxis, root, 'Horas acumuladas', 'x');
+            this.agregarTituloEje(yAxis, root, 'Eventos', 'y');
 
             this.agregarFondoCriticidadRiesgo(root, chart, 6);
+
+            const tooltipRiesgo = am5.Tooltip.new(root, {
+                pointerOrientation: 'right',
+                autoTextColor: false,
+                getFillFromSprite: false,
+                getStrokeFromSprite: false,
+                keepTargetHover: true,
+                labelText: '',
+            });
 
             const series = chart.series.push(am5xy.LineSeries.new(root, {
                 name: 'TM',
@@ -5256,10 +5925,33 @@ function dashboard() {
                 yAxis,
                 valueXField: 'x',
                 valueYField: 'y',
-                tooltip: am5.Tooltip.new(root, {
-                    labelText: '[bold][{indice}] {codigo}[/]\n{descripcion}\nHoras: {valueX}\nEventos: {valueY}',
-                }),
+                tooltip: tooltipRiesgo,
             }));
+
+            tooltipRiesgo.label.adapters.add('text', (_text, target) => {
+                const dataItem = target?.dataItem;
+                const punto = dataItem?.dataContext || {};
+                const indicePunto = Number(punto?.indice || 0);
+                const codigo = String(punto?.codigo || '').trim();
+                const descripcion = String(punto?.descripcion || '').trim();
+                const horas = Number(dataItem?.get('valueX') || 0);
+                const eventos = Number(dataItem?.get('valueY') || 0);
+
+                return `[bold][${indicePunto}] ${codigo}[/]\n${descripcion}\nHoras: ${horas.toFixed(2)}\nEventos: ${eventos}`;
+            });
+
+            series.get('tooltip')?.label.setAll({
+                fill: am5.color(0x111827),
+                fontSize: 11,
+            });
+            series.get('tooltip')?.get('background')?.setAll({
+                fill: am5.color(0xffffff),
+                fillOpacity: 0.98,
+                stroke: am5.color(0x000000),
+                strokeWidth: 1,
+                pointerLength: 28,
+                pointerBaseWidth: 2,
+            });
             series.strokes.template.setAll({
                 visible: false,
                 strokeOpacity: 0,
@@ -5271,37 +5963,20 @@ function dashboard() {
             series.set('minBulletDistance', 0);
 
             series.bullets.push((_root, _series, dataItem) => {
-                const marker = am5.Container.new(root, {
-                    width: 20,
-                    height: 20,
-                    centerX: am5.p50,
-                    centerY: am5.p50,
+                const codigoPunto = String(dataItem?.dataContext?.codigo || '').trim();
+                const estaResaltado = this.esCodigoRiesgoResaltado(codigoPunto);
+                const marker = this.crearMarcadorRiesgo(root, dataItem?.dataContext || {}, {
+                    dimension: estaResaltado ? 28 : 24,
+                    radio: estaResaltado ? 11 : 10,
+                    fontSize: 12,
+                    interactivo: true,
+                    resaltado: estaResaltado,
+                    onSelect: (punto) => {
+                        if (!punto?.codigo) return;
+                        // Click en punto del scatter: mismo flujo que seleccionar desde la tabla indice.
+                        this.seleccionarCodigoRiesgo(punto.codigo, punto.descripcion || '');
+                    },
                 });
-                const circle = am5.Circle.new(root, {
-                    radius: 9,
-                    fill: am5.color(0xdc2626),
-                    stroke: am5.color(0x000000),
-                    strokeWidth: 1,
-                    cursorOverStyle: 'pointer',
-                });
-
-                circle.events.on('click', () => {
-                    const punto = dataItem?.dataContext;
-                    if (!punto?.codigo) return;
-                    this.seleccionarCodigoRiesgo(punto.codigo, punto.descripcion || '');
-                });
-
-                const label = am5.Label.new(root, {
-                    text: String(dataItem?.dataContext?.indice ?? ''),
-                    centerX: am5.p50,
-                    centerY: am5.p50,
-                    fill: am5.color(0xffffff),
-                    fontSize: 10,
-                    fontWeight: '700',
-                });
-                marker.children.push(circle);
-                marker.children.push(label);
-
                 return am5.Bullet.new(root, {
                     sprite: marker,
                 });
@@ -5368,6 +6043,7 @@ function dashboard() {
             if (this.filtros.planta) params.set('planta', this.filtros.planta);
             if (this.filtros.equipo) params.set('equipo', this.filtros.equipo);
             if (this.filtros.programado) params.set('programado', this.filtros.programado);
+            if (this.filtros.asignacion) params.set('asignacion', this.filtros.asignacion);
             try {
                 const res = await fetch(`api/tendencia.php?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -5412,6 +6088,7 @@ function dashboard() {
             if (this.filtros.planta) params.set('planta', this.filtros.planta);
             if (this.filtros.equipo) params.set('equipo', this.filtros.equipo);
             if (this.filtros.programado) params.set('programado', this.filtros.programado);
+            if (this.filtros.asignacion) params.set('asignacion', this.filtros.asignacion);
 
             try {
                 const res = await fetch(`api/uptime_vs_downtime.php?${params}`);
@@ -5422,8 +6099,9 @@ function dashboard() {
                     console.error('Error del servidor:', data.error);
                     return;
                 }
-                
-                await this.dibujarUptimeVsDowntime(data);
+
+                this.datosUptimeVsDowntime = Array.isArray(data) ? data : [];
+                await this.dibujarUptimeVsDowntime(this.datosUptimeVsDowntime, this.periodoUptime);
             } catch (err) {
                 console.error('Error cargando uptime vs downtime:', err);
                 alert('Error al cargar uptime vs downtime. Revisa la consola.');
@@ -5526,14 +6204,35 @@ function dashboard() {
 
             const root = am5.Root.new(host);
             const refs = periodo === 'mes'
-                ? this.construirGraficaTendenciaModalStackedAreaAmcharts(root, host, datos)
+                ? this.construirGraficaTendenciaModalStackedAreaAmcharts(root, host, datos, {
+                    intervaloForzado: 'month',
+                })
                 : this.construirGraficaTendenciaAgrupadaAmcharts(root, host, datos, periodo);
             if (!refs) {
                 root.dispose();
                 return;
             }
 
-            this.tendenciaPeriodoAmcharts[periodo] = { ...refs, exporting: null };
+            const exporting = am5plugins_exporting.Exporting.new(root, {
+                filePrefix: `grafico_tendencia_${periodo}`,
+                pngOptions: { quality: 1 },
+            });
+
+            this.tendenciaPeriodoAmcharts[periodo] = { ...refs, exporting };
+
+            if (periodo === 'mes') {
+                const botonDescargaModal = document.getElementById('descargar-tendencia-modal');
+                if (botonDescargaModal) {
+                    botonDescargaModal.onclick = async () => {
+                        const titulo = this.tituloGrafica('tendencia', 'Tendencia por Mes');
+                        const contenedorMes = document.getElementById('chart-tendencia-mes');
+                        const hostMes = contenedorMes?.querySelector?.('.tendencia-amcharts-host-mes') || contenedorMes;
+                        const exportingMes = this.tendenciaPeriodoAmcharts?.mes?.exporting || null;
+                        const dataUri = await this.obtenerDataUriDesdeExporting(exportingMes, hostMes, 'png');
+                        this.descargarDataUriConTitulo(dataUri, 'grafico_tendencia_mes.png', titulo);
+                    };
+                }
+            }
         },
 
         async dibujarTendencia(datos, token = this.tendenciaRenderToken) {
@@ -5672,6 +6371,7 @@ function dashboard() {
             if (this.filtros.planta) paramsDt.set('planta', this.filtros.planta);
             if (this.filtros.equipo) paramsDt.set('equipo', this.filtros.equipo);
             if (this.filtros.programado) paramsDt.set('programado', this.filtros.programado);
+            if (this.filtros.asignacion) paramsDt.set('asignacion', this.filtros.asignacion);
             
             try {
                 // Promise.all: ejecuta ambas consultas en paralelo. Si falla una, rechaza todo.

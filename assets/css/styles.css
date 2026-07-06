@@ -112,8 +112,7 @@ body {
     display: flex;
     flex-direction: column;
     height: 100%;
-    overflow-y: auto;
-    overflow-x: hidden;
+    overflow: hidden;
 }
 
 /* == Cabecera y navegación del dashboard ==
@@ -177,8 +176,8 @@ body {
 .seccion-grafica button,
 .controles button,
 .breadcrumb button,
-#boton-exportar,
-#boton-exportar-reporte,
+.boton-exportar-csv,
+.boton-exportar-reporte,
 .acciones-codigo button,
 .modal-exportar .panel-filtros__acciones button,
 .grafica-card { transition: transform 120ms ease, background-color 120ms ease, color 120ms ease, border-color 120ms ease; }
@@ -188,15 +187,15 @@ body {
 .seccion-grafica button,
 .controles button,
 .breadcrumb button,
-#boton-exportar,
-#boton-exportar-reporte,
+.boton-exportar-csv,
+.boton-exportar-reporte,
 .acciones-codigo button,
 .modal-exportar .panel-filtros__acciones button {
     font-family: var(--font-body);
 }
 
-#boton-exportar,
-#boton-exportar-reporte,
+.boton-exportar-csv,
+.boton-exportar-reporte,
 .boton-secundario {
     min-width: 10rem;
     min-height: 2.2rem;
@@ -233,31 +232,28 @@ body {
     align-self: center;
 }
 
-.dashboard-header #boton-exportar,
-.dashboard-header #boton-exportar-reporte,
 .dashboard-header .boton-secundario {
     margin-top: 0;
 }
 
-.dashboard-header #boton-exportar,
-.dashboard-header #boton-exportar-reporte,
+.dashboard-header .boton-nav-vista,
 .dashboard-header .boton-home {
     min-width: auto;
-    min-height: 2.2rem;
-    padding: 0.45rem 0.8rem;
+    min-height: 1.87rem;
+    padding: 0.38rem 0.68rem;
     font-size: 0.82rem;
     line-height: 1;
 }
 
 .boton-icono-archivo {
-    width: 1.15rem;
-    height: 1.15rem;
+    width: 0.98rem;
+    height: 0.98rem;
     display: inline-block;
     filter: brightness(0) invert(1);
 }
 
 .dashboard-header .boton-home {
-    width: 2.3rem;
+    width: 1.95rem;
     padding: 0;
     display: inline-flex;
     justify-content: center;
@@ -265,11 +261,13 @@ body {
 }
 
 .dashboard-header .boton-home svg {
-    width: 1.15rem;
-    height: 1.15rem;
+    width: 0.98rem;
+    height: 0.98rem;
 }
-#boton-exportar,
-#boton-exportar-reporte{
+
+.dashboard-header .boton-nav-vista,
+.boton-exportar-csv,
+.boton-exportar-reporte {
     background: #1b1b1b;
     color: #f5f5f5;
     border: none;
@@ -281,9 +279,32 @@ body {
     margin-top: 0.15rem;
 }
 
-#boton-exportar:hover,
-#boton-exportar-reporte:hover{
+.dashboard-header .boton-nav-vista:hover,
+.boton-exportar-csv:hover,
+.boton-exportar-reporte:hover {
     background: #f08080;
+}
+
+.dashboard-header .boton-nav-vista {
+    width: 1.95rem;
+    padding: 0;
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+}
+
+.dashboard-header .boton-nav-vista:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    transform: none;
+}
+
+.dashboard-header .boton-nav-vista:disabled:hover {
+    background: #1b1b1b;
+}
+
+.boton-icono-archivo--anterior {
+    transform: rotate(180deg);
 }
 
 /* == Tarjetas de vistas previas ==
@@ -397,6 +418,130 @@ body {
     margin: 0.75rem 0 0;
     color: #e5e7eb;
     font-size: 0.9rem;
+}
+
+.tabla-estadisticas--compacta {
+    margin-top: 0.72rem;
+    padding: 0.6rem;
+}
+
+.tabla-estadisticas--compacta h3 {
+    margin: 0 0 0.44rem;
+    font-size: 0.76rem;
+}
+
+.tabla-estadisticas--compacta table {
+    font-size: 0.68rem;
+}
+
+.tabla-estadisticas--compacta thead th {
+    padding: 0.36rem 0.32rem;
+}
+
+.tabla-estadisticas--compacta tbody td {
+    padding: 0.34rem 0.32rem;
+}
+
+.tabla-indice-riesgo {
+    max-height: 44vh;
+    overflow: auto;
+}
+
+.seccion-grafica--riesgo #chart-riesgo {
+    min-height: clamp(27.3rem, 63vh, 39.9rem) !important;
+    height: clamp(27.3rem, 63vh, 39.9rem) !important;
+    max-height: 39.9rem !important;
+}
+
+.seccion-grafica--riesgo .tabla-indice-riesgo {
+    max-height: none;
+    overflow: visible;
+}
+
+.seccion-grafica--riesgo {
+    height: calc(100dvh - 5.5rem);
+    max-height: calc(100dvh - 5.5rem);
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.tabla-indice-riesgo__controles {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 0.6rem;
+    align-items: center;
+    justify-content: flex-start;
+    margin-bottom: 0.6rem;
+}
+
+.tabla-indice-riesgo__buscador {
+    flex: 0 0 9rem;
+    width: 9rem;
+    max-width: 9rem;
+    min-height: 2.1rem;
+    height: 2.1rem;
+    border: 1px solid #d1d5db;
+    border-radius: 0.55rem;
+    padding: 0.35rem 0.6rem;
+    font-size: 0.85rem;
+}
+
+.tabla-indice-riesgo__paginacion {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.5rem;
+    font-size: 0.82rem;
+}
+
+.tabla-indice-riesgo__paginacion > span {
+    min-height: 2.1rem;
+    display: inline-flex;
+    align-items: center;
+    line-height: 1;
+}
+
+.tabla-indice-riesgo__paginacion .boton-secundario {
+    min-height: 1.87rem;
+    height: 1.87rem;
+    min-width: auto;
+    padding: 0.38rem 0.68rem;
+    font-size: 0.82rem;
+    line-height: 1;
+    margin-top: 0;
+    background: #1b1b1b;
+    border-color: #1b1b1b;
+}
+
+.tabla-indice-riesgo__boton-icono {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.tabla-indice-riesgo__boton-icono img {
+    width: 1rem;
+    height: 1rem;
+    display: block;
+    filter: brightness(0) invert(1);
+}
+
+.tabla-indice-riesgo__boton-icono--prev img {
+    transform: rotate(180deg);
+}
+
+.tabla-indice-riesgo__fila {
+    cursor: pointer;
+}
+
+.tabla-indice-riesgo__fila:hover td {
+    background: #f8fafc;
+}
+
+.tabla-indice-riesgo__fila--activa td {
+    background: #fff7cc;
+    box-shadow: inset 0 -1px 0 #f5d000;
+    font-weight: 700;
 }
 .grafica-card__body p {
     font-size: 0.8rem;
@@ -579,7 +724,7 @@ body {
     width: 100% !important;
     display: block;
     max-width: 50%;
-    max-height: 37.5rem;
+    max-height: 43.125rem;
 }
 
 .seccion-grafica .grafica-amcharts {
@@ -589,8 +734,8 @@ body {
     display: block;
     margin-top: -0.08rem;
     width: 100%;
-    min-height: 30rem;
-    height: clamp(30rem, 74vh, 56rem);
+    min-height: 34.5rem;
+    height: clamp(34.5rem, 85.1vh, 64.4rem);
 }
 
 .acciones-codigo{
@@ -823,7 +968,7 @@ input[type="range"]::-moz-range-thumb {
     }
 
     .seccion-grafica canvas{
-        max-height: 20rem;
+        max-height: 23rem;
     }
 }
 
@@ -938,7 +1083,7 @@ input[type="range"]::-moz-range-thumb {
     width: 100% !important;
     display: block;
     max-width: 100%;
-    max-height: 37.5rem;
+    max-height: 43.125rem;
 }
 
 .acciones-codigo{
@@ -1150,7 +1295,7 @@ input[type="range"]::-moz-range-thumb {
     }
 
     .seccion-grafica canvas{
-        max-height: 20rem;
+        max-height: 23rem;
     }
 }
 
@@ -1202,7 +1347,7 @@ input[type="range"]::-moz-range-thumb {
     position: relative;
     top: 0;
     align-self: stretch;
-    padding: 0.6rem 0.65rem;
+    padding: calc(0.6rem - 2px) 0.65rem;
     border-radius: 0.9rem;
     background: #fff;
     border: 1px solid #e6e6e6;
@@ -1324,7 +1469,7 @@ input[type="range"]::-moz-range-thumb {
     gap: 0.28rem;
     padding: 0;
     margin-top: -0.2rem;
-    margin-bottom: 0.1rem;
+    margin-bottom: calc(0.1rem - 6px);
     border: 0;
     background: transparent;
     box-shadow: none;
@@ -1391,8 +1536,8 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .filtros-bloque--ponderacion {
-    margin-top: 1.15rem;
-    padding-top: 1.1rem;
+    margin-top: calc(1.15rem - 8px);
+    padding-top: calc(1.1rem - 10px);
     border-top: 1px solid rgba(148, 163, 184, 0.14);
 }
 
@@ -1459,6 +1604,7 @@ input[type="range"]::-moz-range-thumb {
 
 .panel-filtros__acciones .boton-secundario {
     background: #1b1b1b;
+    margin-top: 0;
 }
 
 /* == Modal de exportación ==
@@ -1701,15 +1847,6 @@ input[type="range"]::-moz-range-thumb {
     background: #f08080;
 }
 
-.tendencia-zoom-help {
-    margin: 0.8rem auto 0.2rem;
-    max-width: 48rem;
-    text-align: center;
-    color: #475569;
-    font-size: 0.9rem;
-    font-weight: 600;
-}
-
 .breadcrumb button.is-active {
     background: #f08080;
 }
@@ -1747,6 +1884,42 @@ input[type="range"]::-moz-range-thumb {
     min-width: 0;
 }
 
+.seccion-grafica__acciones {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    flex-wrap: nowrap;
+    margin-right: 0.5rem;
+}
+
+.seccion-grafica__acciones .boton-exportar-csv,
+.seccion-grafica__acciones .boton-exportar-reporte,
+.seccion-grafica__acciones .boton-descarga {
+    margin-top: 0;
+}
+
+.seccion-grafica__acciones .boton-exportar-csv,
+.seccion-grafica__acciones .boton-exportar-reporte,
+.seccion-grafica__acciones .boton-descarga,
+.boton-descarga-modal {
+    min-width: 2.15rem;
+    min-height: 2.06rem;
+    padding: 0.42rem 0.66rem;
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+}
+
+.seccion-grafica__acciones .boton-icono-archivo,
+.boton-descarga-modal .boton-icono-archivo {
+    width: 1.08rem;
+    height: 1.08rem;
+}
+
+.seccion-grafica__acciones .boton-descarga {
+    font-size: 0;
+}
+
 .seccion-grafica__encabezado--subtitulo h3 {
     margin: 0;
     white-space: normal;
@@ -1777,7 +1950,7 @@ input[type="range"]::-moz-range-thumb {
     display: block;
     margin-top: -0.08rem;
     flex: 1 1 auto;
-    min-height: calc(100dvh - 12rem);
+    min-height: calc((100dvh - 12rem) * 1.15);
 }
 
 #chart-ponderacion {
@@ -1839,6 +2012,22 @@ input[type="range"]::-moz-range-thumb {
         display: block;
     }
 
+    .seccion-grafica--riesgo #chart-riesgo {
+        min-height: clamp(23.1rem, 54.6vh, 32.55rem) !important;
+        height: clamp(23.1rem, 54.6vh, 32.55rem) !important;
+        max-height: 32.55rem !important;
+    }
+
+    .seccion-grafica--riesgo .tabla-indice-riesgo {
+        max-height: none;
+        overflow: visible;
+    }
+
+    .seccion-grafica--riesgo {
+        height: calc(100dvh - 4.5rem);
+        max-height: calc(100dvh - 4.5rem);
+    }
+
     .seccion-grafica canvas {
         flex: none;
         min-height: auto;
@@ -1876,8 +2065,8 @@ input[type="range"]::-moz-range-thumb {
 .seccion-grafica button:hover,
 .controles button:hover,
 .breadcrumb button:hover,
-#boton-exportar:hover,
-#boton-exportar-reporte:hover,
+.boton-exportar-csv:hover,
+.boton-exportar-reporte:hover,
 .acciones-codigo button:hover,
 .modal-exportar .panel-filtros__acciones button:hover,
 .boton-secundario:hover,
@@ -1900,8 +2089,8 @@ input[type="range"]::-moz-range-thumb {
 .controles button,
 .breadcrumb button,
 .modal-exportar button,
-#boton-exportar,
-#boton-exportar-reporte {
+.boton-exportar-csv,
+.boton-exportar-reporte {
     font-family: var(--font-body) !important;
 }
 
@@ -2034,14 +2223,21 @@ input[type="range"]::-moz-range-thumb {
     border-radius: 1rem;
     border: 1px solid #e6e6e6;
     box-shadow: 0 20px 60px rgba(15, 23, 42, 0.3);
-    padding: 1rem;
+    padding: 0.7rem 1rem;
 }
 
 .modal-tendencia__encabezado {
     display:flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 0.35rem;
+    gap: 0.35rem;
+    margin-bottom: 0.18rem;
+    padding: 0.06rem 0;
+}
+
+.modal-tendencia__encabezado h3 {
+    margin: 0;
+    line-height: 1.2;
 }
 
 .modal-tendencia__cerrar {
@@ -2056,12 +2252,12 @@ input[type="range"]::-moz-range-thumb {
 
 .modal-tendencia__body{
     display: grid;
-    gap: 0.35rem;
+    gap: 0.25rem;
 }
 
 .modal-tendencia__bloque {
     display: grid;
-    gap: 0.35rem;
+    gap: 0.25rem;
 }
 
 .modal-tendencia__grafica-stack {
@@ -2079,15 +2275,15 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .modal-tendencia__grafica {
-    height: clamp(34rem, 72vh, 52rem);
-    min-height: 34rem;
-    max-height: 52rem;
+    height: clamp(29.5rem, 62vh, 44.8rem);
+    min-height: 29.5rem;
+    max-height: 44.8rem;
 }
 
 .modal-tendencia__grafica--donut {
-    height: clamp(24rem, 44vh, 30rem);
-    min-height: 24rem;
-    max-height: 30rem;
+    height: clamp(22.3rem, 40.8vh, 27.9rem);
+    min-height: 22.3rem;
+    max-height: 27.9rem;
 }
 
 .modal-tendencia .seccion-grafica__encabezado h2 {
@@ -2120,14 +2316,14 @@ input[type="range"]::-moz-range-thumb {
         grid-template-columns: 1fr;
     }
     .modal-tendencia__grafica {
-        height: clamp(24rem, 62vh, 34rem);
-        min-height: 24rem;
-        max-height: 34rem;
+        height: clamp(20.8rem, 53.6vh, 29.5rem);
+        min-height: 20.8rem;
+        max-height: 29.5rem;
     }
     .modal-tendencia__grafica--donut {
-        height: clamp(18rem, 40vh, 24rem);
-        min-height: 18rem;
-        max-height: 24rem;
+        height: clamp(16.8rem, 37.2vh, 22.3rem);
+        min-height: 16.8rem;
+        max-height: 22.3rem;
     }
 }
 
@@ -2195,9 +2391,9 @@ input[type="range"]::-moz-range-thumb {
 
 
 .modal-estadisticas__grafica {
-    height: 26rem;
-    min-height: 26rem;
-    max-height: 26rem;
+    height: 24.2rem;
+    min-height: 24.2rem;
+    max-height: 24.2rem;
 }
 
 #chart-hist-estadisticas-modal.grafica-amcharts {
@@ -2215,9 +2411,9 @@ input[type="range"]::-moz-range-thumb {
     }
 
     .modal-estadisticas__grafica {
-        height: 18rem;
-        min-height: 18rem;
-        max-height: 18rem;
+        height: 16.8rem;
+        min-height: 16.8rem;
+        max-height: 16.8rem;
     }
 }
 
@@ -2236,9 +2432,9 @@ input[type="range"]::-moz-range-thumb {
 /* Keep uptime chart at stable scale and avoid visual zoom from generic canvas rules. */
 #chart-uptime.grafica-amcharts {
     width: 100% !important;
-    min-height: 20rem !important;
-    height: clamp(20rem, 46vh, 32rem) !important;
-    max-height: 32rem !important;
+    min-height: 23rem !important;
+    height: clamp(23rem, 52.9vh, 36.8rem) !important;
+    max-height: 36.8rem !important;
 }
 
 .modal-tendencia__grafica #chart-uptime.grafica-amcharts {
