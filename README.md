@@ -91,6 +91,12 @@ tiempos_muertos/
 │   ├── helpers.php             Validación, filtros y respuestas JSON
 │   └── stats.php               Cálculos estadísticos
 └── assets/vendor/              Librerías JS locales (Alpine, amCharts, Chart.js)
+│   ├── config.php        Credenciales de BD 
+│   ├── config.example.php  Plantilla de configuración
+│   ├── db.php            Fábrica de conexión PDO
+│   ├── helpers.php       Validación y respuestas JSON
+│   └── stats.php         Cálculos estadísticos
+└── prompt.md             Contexto para Copilot
 ```
 
 ## Endpoints API
