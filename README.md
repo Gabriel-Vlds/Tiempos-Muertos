@@ -12,22 +12,26 @@ La aplicación funciona como un panel de análisis con navegación progresiva: c
    - Genera un ranking de los 20 equipos con mayor criticidad.
    - El sistema combina la duración de las fallas (Horas) y la frecuencia (Eventos).
    - El usuario puede ajustar la relevancia de cada factor mediante un sistema de pesos decimales que siempre suman 1 (100%).
+  - Fórmula: `Ponderacion = (pesoHoras * HorasNormalizadas) + (pesoEventos * EventosNormalizados)`, donde `pesoHoras + pesoEventos = 1`.
 
 2. **Riesgo por Código de Falla** (Paso 2)
    - Muestra la dispersión de los tipos de falla (códigos TM) de un equipo.
    - Utiliza un plano cartesiano donde el eje horizontal es el tiempo perdido y el vertical es la cantidad de incidencias.
   - Permite seleccionar un código desde la tabla índice o desde el punto de la gráfica para continuar el drill-down.
    - Los cuadrantes superiores derechos indican las fallas que requieren atención inmediata.
+  - Fórmula: `RiesgoRelativo = TotalHoras * TotalEventos` (indicador proporcional para priorizar códigos en el cuadrante alto-alto).
 
 3. **Tendencia y Comparación** (Paso 3)
   - Analiza la evolución temporal de un problema específico por **mes, semana o día**.
   - Compara el tiempo operativo (Uptime) contra el tiempo de falla (Downtime) en periodos equivalentes.
    - Ayuda a identificar patrones estacionales o degradación de equipos.
+  - Fórmulas: `DowntimePeriodo = SUM(HorasFalla)` y `UptimePeriodo = HorasTotalesPeriodo - DowntimePeriodo`.
 
 4. **Estadísticas Detalladas** (Paso 4)
    - Descompone la duración de los eventos en rangos de frecuencia (Histogramas).
    - Calcula la probabilidad acumulada para entender el comportamiento típico de una falla.
    - Permite predecir la duración probable de un evento futuro basado en datos históricos.
+  - Fórmulas: `DensidadBin = FrecuenciaBin / (N * AnchoBin)` y `ProbabilidadAcumulada_k = SUM(Probabilidad_i, i=1..k)`.
 
 ### Arquitectura
 
