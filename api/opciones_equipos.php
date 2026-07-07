@@ -2,6 +2,8 @@
 require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
 
+tmValidarAccesoApi();
+
 /* Endpoint de opciones de equipos.
    Devuelve lista única para poblar selects dependientes en UI. */
 try {

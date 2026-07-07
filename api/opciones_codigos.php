@@ -2,6 +2,8 @@
 require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
 
+tmValidarAccesoApi();
+
 /* Endpoint de catálogo de códigos TM.
    Entrega código y descripción para filtros y búsquedas rápidas. */
 try {

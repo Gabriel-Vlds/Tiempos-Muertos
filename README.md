@@ -345,3 +345,12 @@ Catálogo de asignaciones para poblar el filtro opcional de asignación.
 - **Exportación Excel/PDF:** ambos endpoints se consumen por `POST` con `payload` JSON y `csrf_token`.
 - **Exportación PDF:** `api/exportar_reporte.php` recibe imágenes en base64 desde el frontend y arma el PDF institucional con TCPDF.
 - **Requisitos:** PHP 8.x y MySQL con modo estricto (`only_full_group_by`) habilitado.
+
+## Integración con portal (API key)
+
+- Header recomendado: X-API-Key
+- Alternativo: Authorization: Bearer <key>
+- La llave se valida en servidor (no frontend).
+- GET del dashboard local sigue permitido por mismo origen.
+- POST del dashboard local sigue validado con CSRF.
+- Respuesta 401: API key ausente o invalida.

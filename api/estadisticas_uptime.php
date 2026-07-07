@@ -3,6 +3,8 @@ require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
 require __DIR__ . '/../includes/stats.php';
 
+tmValidarAccesoApi();
+
 /* Endpoint de histograma de uptime.
    Entrega distribución para análisis de reincidencia y disponibilidad. */
 try {

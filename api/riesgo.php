@@ -2,6 +2,8 @@
 require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
 
+tmValidarAccesoApi();
+
 /* Endpoint de riesgo por código TM.
    Resume horas y eventos para priorizar focos críticos. */
 try {

@@ -2,6 +2,8 @@
 require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
 
+tmValidarAccesoApi();
+
 /* Endpoint de catalogo de minis por planta y rango de fechas.
    Alimenta el select dependiente de sub-planta. */
 try {

@@ -252,4 +252,109 @@ function obtenerOpcionesProgramado(): string {
     // Filtro fijo: sus opciones no dependen de la base de datos.
     return '<option value="">Todos</option><option value="Programado">Programado</option><option value="No Programado">No Programado</option>';
 }
-?>
+
+/* Obtiene API key desde X-API-Key o Authorization Bearer.
+   Permite integración backend-backend con portal principal. */
+function tmObtenerApiKeyRequest(): string {
+    $apiKey = trim((string)($_SERVER['HTTP_X_API_KEY'] ?? ''));
+    if ($apiKey !== '') {
+        return $apiKey;
+    }
+
+    $auth = trim((string)($_SERVER['HTTP_AUTHORIZATION'] ?? ''));
+    if ($auth !== '' && stripos($auth, 'Bearer ') === 0) {
+        return trim(substr($auth, 7));
+    }
+
+    return '';
+}
+
+/* Carga llaves válidas desde variables de entorno.
+   Soporta rotación: llave actual + llave anterior. */
+function tmObtenerApiKeysValidas(): array {
+    $raw = trim((string)getenv('TM_INTEGRATION_API_KEYS'));
+    if ($raw === '') {
+        $single = trim((string)getenv('TM_INTEGRATION_API_KEY'));
+        return $single !== '' ? [$single] : [];
+    }
+
+    $partes = array_map(
+        static fn(string $v): string => trim($v),
+        explode(',', $raw)
+    );
+
+    return array_values(array_filter($partes, static fn(string $v): bool => $v !== ''));
+}
+
+/* Compara API key de request contra lista válida con hash_equals.
+   Evita comparaciones inseguras y timing leaks triviales. */
+function tmValidarApiKeyRequest(): bool {
+    $apiKeyRequest = tmObtenerApiKeyRequest();
+    if ($apiKeyRequest === '') {
+        return false;
+    }
+
+    $validas = tmObtenerApiKeysValidas();
+    if (empty($validas)) {
+        return false;
+    }
+
+    foreach ($validas as $apiKeyValida) {
+        if (hash_equals($apiKeyValida, $apiKeyRequest)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/* Verifica si request GET viene desde el mismo origen del dashboard.
+   Mantiene compatibilidad del frontend actual sin exponer API key en JS. */
+function tmEsMismoOrigenNavegador(): bool {
+    $hostActual = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
+    if ($hostActual === '') {
+        return false;
+    }
+
+    $origin = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
+    $referer = trim((string)($_SERVER['HTTP_REFERER'] ?? ''));
+    $url = $origin !== '' ? $origin : $referer;
+
+    if ($url === '') {
+        return false;
+    }
+
+    $hostOrigen = strtolower((string)(parse_url($url, PHP_URL_HOST) ?? ''));
+    $puertoOrigen = (string)(parse_url($url, PHP_URL_PORT) ?? '');
+    $hostNormalizado = $hostOrigen;
+
+    if ($puertoOrigen !== '') {
+        $hostNormalizado .= ':' . $puertoOrigen;
+    }
+
+    return $hostNormalizado !== '' && $hostNormalizado === $hostActual;
+}
+
+/* Política unificada de acceso:
+   1) API key válida => acceso
+   2) POST interno => CSRF
+   3) GET mismo origen => acceso
+   4) resto => 401 */
+function tmValidarAccesoApi(): void {
+    if (tmValidarApiKeyRequest()) {
+        return;
+    }
+
+    $metodo = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+
+    if ($metodo === 'POST') {
+        tmValidarPostConCsrf();
+        return;
+    }
+
+    if ($metodo === 'GET' && tmEsMismoOrigenNavegador()) {
+        return;
+    }
+
+    jsonError('No autorizado. Proporciona API key valida.', 401);
+}

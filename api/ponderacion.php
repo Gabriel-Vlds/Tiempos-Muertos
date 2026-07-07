@@ -3,6 +3,8 @@ require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
 require __DIR__ . '/../includes/stats.php';
 
+tmValidarAccesoApi();
+
 /* Endpoint de ponderación por planta/equipo.
    Calcula score ponderado para priorizar equipos con mayor impacto. */
 try {

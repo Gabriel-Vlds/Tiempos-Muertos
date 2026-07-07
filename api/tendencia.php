@@ -2,6 +2,8 @@
 require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
 
+tmValidarAccesoApi();
+
 /* Endpoint de tendencia temporal de horas.
    Genera series por día, semana o mes para análisis evolutivo. */
 try {

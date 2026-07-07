@@ -506,7 +506,7 @@ function construirPayloadLegado(): array {
     Genera secciones solicitadas y devuelve descarga CSV final. */
 try {
     // Seguridad de entrada: solo POST con CSRF válido.
-    tmValidarPostConCsrf();
+    tmValidarAccesoApi();
     $payloadJson = normalizarTexto(getParam('payload', ''));
     if ($payloadJson !== '') {
         // Flujo principal: payload serializado desde modal de exportación.

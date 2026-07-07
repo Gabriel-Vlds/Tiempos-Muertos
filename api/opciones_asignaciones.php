@@ -2,6 +2,8 @@
 require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
 
+tmValidarAccesoApi();
+
 /* Endpoint de opciones de asignacion.
    Devuelve lista unica para poblar el filtro opcional del panel. */
 try {

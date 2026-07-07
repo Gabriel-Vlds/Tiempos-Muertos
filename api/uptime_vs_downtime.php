@@ -2,6 +2,8 @@
 require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
 
+tmValidarAccesoApi();
+
 /* Endpoint de serie comparativa uptime vs downtime.
     Entrega acumulados diarios por codigo para permitir agregacion en frontend
     por dia/semana/mes, igual que tendencia. */

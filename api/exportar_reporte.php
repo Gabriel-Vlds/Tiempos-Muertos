@@ -549,7 +549,7 @@ function renderizarTablaTendenciaPdf(CustomPDF $pdf, array $tablaTendencia): boo
 // Valida CSRF y construye salida segura aun sin datos.
 try {
     // Seguridad de entrada del endpoint.
-    tmValidarPostConCsrf();
+    tmValidarAccesoApi();
 
     $payload = obtenerPayloadEntrada();
 
