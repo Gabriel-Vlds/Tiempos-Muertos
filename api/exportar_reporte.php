@@ -58,7 +58,7 @@ class CustomPDF extends TCPDF {
     public function Footer() {
         $this->SetY(-13);
         $this->SetFont('helvetica', 'I', 8);
-        $this->Cell(0, 10, 'Pagina ' . $this->getAliasNumPage() . ' de ' . $this->getAliasNbPages(), 0, false, 'C');
+        $this->Cell(0, 10, 'Página ' . $this->getAliasNumPage() . ' de ' . $this->getAliasNbPages(), 0, false, 'C');
     }
 }
 
@@ -146,11 +146,11 @@ function obtenerPayloadEntrada(): array {
     if ($json === '') return [];
 
     if (strlen($json) > RPT_MAX_PAYLOAD_BYTES) {
-        jsonError('El payload de exportacion excede el tamano permitido.', 413);
+        jsonError('El payload de exportación excede el tamaño permitido.', 413);
     }
 
     $dec = json_decode($json, true);
-    if (!is_array($dec)) jsonError('No se pudo interpretar el payload de exportacion.');
+    if (!is_array($dec)) jsonError('No se pudo interpretar el payload de exportación.');
     return $dec;
 }
 
@@ -180,7 +180,7 @@ function escribirBloqueGrafica(CustomPDF $pdf, string $titulo, array $decodifica
     // Título
     $pdf->SetFont('helvetica', 'B', RPT_TITULO_PT);
     $pdf->SetX($margenes['left']);
-    $pdf->MultiCell($anchoUtil, 5, $titulo !== '' ? $titulo : 'Grafica', 0, 'L', false, 1);
+    $pdf->MultiCell($anchoUtil, 5, $titulo !== '' ? $titulo : 'Gráfica', 0, 'L', false, 1);
     $pdf->Ln(2);
 
     // Imagen a tamaño fijo
@@ -197,12 +197,12 @@ function escribirBloqueGrafica(CustomPDF $pdf, string $titulo, array $decodifica
 function dibujarEncabezadoIndiceRiesgoPagina(CustomPDF $pdf, string $titulo, float $anchoUtil, float $anchoTabla, float $xTabla): void {
     // Encabezado reutilizable para cortes de página en tabla extensa.
     $anchos = [0.07, 0.14, 0.41, 0.18, 0.20];
-    $labels = ['#', 'Codigo', 'Descripcion', 'Eventos', 'Horas downtime'];
+    $labels = ['#', 'Código', 'Descripción', 'Eventos', 'Horas downtime'];
 
     $margenes = $pdf->getMargins();
     $pdf->SetFont('helvetica', 'B', 9.5);
     $pdf->SetX($margenes['left']);
-    $pdf->MultiCell($anchoUtil, 5.2, $titulo !== '' ? $titulo : 'Indice de codigos TM (Riesgo)', 0, 'L', false, 1);
+    $pdf->MultiCell($anchoUtil, 5.2, $titulo !== '' ? $titulo : 'Índice de códigos TM (Riesgo)', 0, 'L', false, 1);
     $pdf->Ln(1.4);
 
     $pdf->SetFont('helvetica', 'B', 8.3);
@@ -224,7 +224,7 @@ function dibujarEncabezadoIndiceRiesgoPagina(CustomPDF $pdf, string $titulo, flo
 
 // Renderiza el indice de Riesgo en pagina(s) independiente(s), con dos registros por fila.
 // Optimiza el uso del ancho para reducir cantidad de paginas.
-function renderizarIndiceRiesgoPdf(CustomPDF $pdf, array $filasIndiceRiesgo, string $titulo = 'Indice de codigos TM (Riesgo)'): void {
+function renderizarIndiceRiesgoPdf(CustomPDF $pdf, array $filasIndiceRiesgo, string $titulo = 'Índice de códigos TM (Riesgo)'): void {
     // Render tabular paginado (similar: renderizarTablaTendenciaPdf para detalle de tendencia).
     if (empty($filasIndiceRiesgo)) return;
 
@@ -407,7 +407,7 @@ function renderizarGraficaYTablaEstadisticaPdf(CustomPDF $pdf, ?array $grafica, 
 
         $pdf->SetFont('helvetica', 'B', RPT_TITULO_PT);
         $pdf->SetX($margenes['left']);
-        $pdf->MultiCell($anchoUtil, 5, $tituloGrafica !== '' ? $tituloGrafica : 'Grafica', 0, 'L', false, 1);
+        $pdf->MultiCell($anchoUtil, 5, $tituloGrafica !== '' ? $tituloGrafica : 'Gráfica', 0, 'L', false, 1);
         $pdf->Ln(1.5);
 
         $yImg = $pdf->GetY();
@@ -488,59 +488,98 @@ function renderizarTablaTendenciaPdf(CustomPDF $pdf, array $tablaTendencia): boo
     $pdf->AddPage();
     $margenes  = $pdf->getMargins();
     $anchoUtil = $pdf->getPageWidth() - $margenes['left'] - $margenes['right'];
-    $pdf->SetY($pdf->GetY() + 17);
-
-    $pdf->SetFont('helvetica', 'B', RPT_TITULO_PT);
-    $pdf->SetX($margenes['left']);
-    $pdf->MultiCell($anchoUtil, 5, $titulo, 0, 'L', false, 1);
-    $pdf->Ln(2);
-
     $anchoTabla = $anchoUtil * 0.96;
     $xTabla = $margenes['left'] + ($anchoUtil - $anchoTabla) / 2;
+    $anchos = [0.05, 0.12, 0.19, 0.20, 0.14, 0.14, 0.16];
+    $labels = ['#', 'Código', '% TM del formato', 'Formato de produccion', 'Inicio', 'Fin', 'Duracion TM (h)'];
+    $alineaciones = ['C', 'C', 'C', 'L', 'C', 'C', 'C'];
+    $pageHeight = $pdf->getPageHeight() - $pdf->getBreakMargin();
 
-    $html = '
-    <style>
-        table { border-collapse: collapse; width: 100%; font-size: 8.3pt; }
-        th { background-color: #f5f5f5; color: #333; font-weight: bold; text-align: center; }
-        td { text-align: center; color: #333; }
-    </style>
-    <table border="1" cellpadding="4">
-        <tr>
-            <th style="width:5%;">#</th>
-            <th style="width:12%;">Codigo</th>
-            <th style="width:19%;">% TM del formato</th>
-            <th style="width:20%;">Formato de produccion</th>
-            <th style="width:14%;">Inicio</th>
-            <th style="width:14%;">Fin</th>
-            <th style="width:16%;">Duracion TM (h)</th>
-        </tr>';
+    $dibujarEncabezadoPagina = static function () use ($pdf, $titulo, $margenes, $anchoUtil, $xTabla, $anchoTabla, $labels, $anchos): void {
+        $pdf->SetY($pdf->GetY() + 17);
+        $pdf->SetFont('helvetica', 'B', RPT_TITULO_PT);
+        $pdf->SetX($margenes['left']);
+        $pdf->MultiCell($anchoUtil, 5, $titulo, 0, 'L', false, 1);
+        $pdf->Ln(1.5);
+
+        $pdf->SetFont('helvetica', 'B', 8.3);
+        $pdf->SetFillColor(245, 245, 245);
+        $pdf->SetTextColor(51, 51, 51);
+
+        $x = $xTabla;
+        $y = $pdf->GetY();
+        $altoHeader = 6.2;
+        foreach ($labels as $indice => $label) {
+            $ancho = $anchoTabla * $anchos[$indice];
+            $pdf->MultiCell($ancho, $altoHeader, $label, 1, 'C', true, 0, $x, $y, true, 0, false, true, $altoHeader, 'M');
+            $x += $ancho;
+        }
+        $pdf->SetTextColor(0, 0, 0);
+        $pdf->SetY($y + $altoHeader);
+    };
+
+    $dibujarEncabezadoPagina();
 
     foreach ($filas as $fila) {
         if (!is_array($fila)) continue;
 
         $indice = (int)($fila['indice'] ?? 0);
-        $codigo = htmlspecialchars(normalizarTexto($fila['codigo'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $codigo = normalizarTexto($fila['codigo'] ?? '');
         $porcentajeFormatoTm = number_format((float)($fila['porcentajeFormatoTm'] ?? 0), 2, '.', '') . '%';
-        $formato = htmlspecialchars(normalizarTexto($fila['formato'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $fechaInicio = htmlspecialchars(normalizarTexto($fila['fechaInicio'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $fechaFin = htmlspecialchars(normalizarTexto($fila['fechaFin'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $formato = normalizarTexto($fila['formato'] ?? '');
+        $fechaInicio = normalizarTexto($fila['fechaInicio'] ?? '');
+        $fechaFin = normalizarTexto($fila['fechaFin'] ?? '');
         $duracion = number_format((float)($fila['duracionTmHoras'] ?? 0), 2, '.', '');
 
-        $html .= '<tr>'
-            . '<td>' . $indice . '</td>'
-            . '<td>' . $codigo . '</td>'
-            . '<td>' . $porcentajeFormatoTm . '</td>'
-            . '<td>' . $formato . '</td>'
-            . '<td>' . $fechaInicio . '</td>'
-            . '<td>' . $fechaFin . '</td>'
-            . '<td>' . $duracion . '</td>'
-            . '</tr>';
+        $celdas = [
+            (string)$indice,
+            $codigo,
+            $porcentajeFormatoTm,
+            $formato,
+            $fechaInicio,
+            $fechaFin,
+            $duracion,
+        ];
+
+        $pdf->SetFont('helvetica', '', 8.3);
+        $altoFila = 0.0;
+        foreach ($celdas as $posicion => $textoCelda) {
+            $anchoCelda = $anchoTabla * $anchos[$posicion];
+            $altoTexto = $pdf->getStringHeight($anchoCelda, (string)$textoCelda, false, true, '', 1);
+            $altoFila = max($altoFila, $altoTexto + 1.4);
+        }
+        $altoFila = max($altoFila, 5.6);
+
+        if (($pdf->GetY() + $altoFila) > $pageHeight) {
+            $pdf->AddPage();
+            $dibujarEncabezadoPagina();
+        }
+
+        $x = $xTabla;
+        $y = $pdf->GetY();
+        foreach ($celdas as $posicion => $textoCelda) {
+            $anchoCelda = $anchoTabla * $anchos[$posicion];
+            $pdf->MultiCell(
+                $anchoCelda,
+                $altoFila,
+                (string)$textoCelda,
+                1,
+                $alineaciones[$posicion],
+                false,
+                0,
+                $x,
+                $y,
+                true,
+                0,
+                false,
+                true,
+                $altoFila,
+                'M'
+            );
+            $x += $anchoCelda;
+        }
+        $pdf->SetY($y + $altoFila);
     }
-
-    $html .= '</table>';
-
-    $pdf->SetX($xTabla);
-    $pdf->writeHTMLCell($anchoTabla, 0, $xTabla, $pdf->GetY(), $html, 0, 1);
 
     return true;
 }
@@ -565,7 +604,7 @@ try {
     $filasIndiceRiesgo = is_array($tablasRiesgo['indices']['filas'] ?? null) ? $tablasRiesgo['indices']['filas'] : [];
     $tituloIndiceRiesgo = normalizarTexto($tablasRiesgo['indices']['titulo'] ?? '');
     if ($tituloIndiceRiesgo === '') {
-        $tituloIndiceRiesgo = 'Indice de codigos TM (Riesgo)';
+        $tituloIndiceRiesgo = 'Índice de códigos TM (Riesgo)';
     }
 
     $encabezadoReporte = construirEncabezadoReporte($payload);
@@ -646,7 +685,7 @@ try {
         $margenes  = $pdf->getMargins();
         $anchoUtil = $pdf->getPageWidth() - $margenes['left'] - $margenes['right'];
         $pdf->SetFont('helvetica', '', 11);
-        $pdf->MultiCell($anchoUtil, 8, 'No se recibieron graficas ni tablas para este reporte.', 0, 'C', false, 1);
+        $pdf->MultiCell($anchoUtil, 8, 'No se recibieron gráficas ni tablas para este reporte.', 0, 'C', false, 1);
     }
 
     $pdf->Output('reporte_produccion.pdf', 'D');

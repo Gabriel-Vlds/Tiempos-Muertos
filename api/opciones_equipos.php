@@ -38,7 +38,9 @@ try {
         $valores[':asignacion'] = $asignacion;
     }
     if ($fechaIni !== '' && $fechaFin !== '' && validarFecha($fechaIni) && validarFecha($fechaFin)) {
-        $condiciones[] = 'Fecha BETWEEN :fechaIni AND :fechaFin';
+        // Compatibilidad estricto: evita errores por filas con Fecha no normalizada.
+        // STR_TO_DATE devuelve NULL para valores inválidos y los excluye del rango.
+        $condiciones[] = "STR_TO_DATE(CAST(Fecha AS CHAR), '%Y-%m-%d') BETWEEN :fechaIni AND :fechaFin";
         $valores[':fechaIni'] = $fechaIni;
         $valores[':fechaFin'] = $fechaFin;
     }

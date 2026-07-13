@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/env.php';
+tmCargarEntorno(dirname(__DIR__) . '/.env');
 
 /* == Respuestas HTTP y parámetros ==
    Centraliza respuestas, lectura de inputs y validación de fechas. */
@@ -33,7 +35,7 @@ function requireParams(array $nombres): array {
     foreach ($nombres as $n) {
         $v = getParam($n);
         if ($v === null || $v === '') {
-            jsonError("Falta el parametro: $n");
+            jsonError("Falta el parámetro: $n");
         }
         $valores[$n] = $v;
     }
@@ -45,7 +47,7 @@ function obtenerRangoFechasRequerido(): array {
     $params = requireParams(['fechaIni', 'fechaFin']);
 
     if (!validarFecha($params['fechaIni']) || !validarFecha($params['fechaFin'])) {
-        jsonError('Formato de fecha invalido. Usa YYYY-MM-DD');
+        jsonError('Formato de fecha inválido. Usa YYYY-MM-DD');
     }
 
     return [$params['fechaIni'], $params['fechaFin']];
@@ -84,7 +86,7 @@ function tmObtenerCsrfToken(): string {
     Corta la ejecución con 403/405 para bloquear CSRF en endpoints sensibles. */
 function tmValidarPostConCsrf(string $campo = 'csrf_token'): void {
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
-        jsonError('Metodo no permitido. Usa POST.', 405);
+        jsonError('Método no permitido. Usa POST.', 405);
     }
 
     tmIniciarSesion();
@@ -92,7 +94,7 @@ function tmValidarPostConCsrf(string $campo = 'csrf_token'): void {
     $tokenRequest = isset($_POST[$campo]) ? trim((string)$_POST[$campo]) : '';
 
     if (!is_string($tokenSesion) || $tokenSesion === '' || $tokenRequest === '' || !hash_equals($tokenSesion, $tokenRequest)) {
-        jsonError('Token CSRF invalido o ausente.', 403);
+        jsonError('Token CSRF inválido o ausente.', 403);
     }
 }
 
@@ -356,5 +358,5 @@ function tmValidarAccesoApi(): void {
         return;
     }
 
-    jsonError('No autorizado. Proporciona API key valida.', 401);
+    jsonError('No autorizado. Proporciona API key válida.', 401);
 }

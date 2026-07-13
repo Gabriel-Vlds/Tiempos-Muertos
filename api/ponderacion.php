@@ -14,7 +14,7 @@ try {
     [$fechaIni, $fechaFin] = obtenerRangoFechasRequerido();
 
     if (($fechaIni !== '' || $fechaFin !== '') && (!validarFecha($fechaIni) || !validarFecha($fechaFin))) {
-        jsonError('Formato de fecha invalido. Usa YYYY-MM-DD.');
+        jsonError('Formato de fecha inválido. Usa YYYY-MM-DD.');
     }
 
     $pesoHoras = (float)$params['pesoHoras'];

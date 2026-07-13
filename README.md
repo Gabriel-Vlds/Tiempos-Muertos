@@ -111,14 +111,14 @@ El flujo de una petición sigue este camino:
 3. Se ejecuta una función `fetch()` hacia un endpoint de `/api`.
 4. El backend valida los permisos y parámetros mediante `helpers.php`, consulta la base de datos y procesa los resultados con `stats.php`.
 5. El servidor responde con un objeto JSON.
-6. `app.js` recibe el JSON, actualiza el estado interno y ordena a **Chart.js** redibujar los gráficos con la nueva información.
+6. `app.js` recibe el JSON, actualiza el estado interno y ordena a **amCharts 5** redibujar los gráficos con la nueva información.
 
-## Stack Técnico
+## Stack
 
 - **Lenguaje de Servidor:** PHP 8.x.
 - **Base de Datos:** MySQL .
-- **Reactividad:** Alpine.js (Framework ligero para manejo de estado).
-- **Visualización:** Chart.js (histogramas) y amCharts 5 (gráficas de tendencia y uptime/downtime).
+- **Reactividad:** Alpine.js (Framework para manejo de estado).
+- **Visualización:** amCharts 5 para todas las gráficas (ponderación, riesgo, tendencia, uptime vs downtime e histogramas estadísticos).
 - **Persistencia de Sesión:** `Alpine.$persist` guarda los filtros en el almacenamiento local del navegador (LocalStorage), permitiendo que el usuario retome su análisis tras cerrar la pestaña.
 
 ## Estructura del Proyecto
@@ -127,7 +127,7 @@ El flujo de una petición sigue este camino:
 tiempos_muertos/
 ├── index.php                   Página principal de la aplicación
 ├── README.md                   Documentación del proyecto
-├── AGENTS.md                   Guía para agentes de IA en este repo
+├── .env.example                Plantilla de variables de entorno
 ├── api/
 │   ├── ponderacion.php         Ranking de equipos por riesgo
 │   ├── riesgo.php              Códigos de falla por equipo
@@ -148,12 +148,12 @@ tiempos_muertos/
 │   └── js/
 │       └── app.js              Estado y lógica de Alpine.js
 ├── includes/
-│   ├── config.php              Credenciales de BD (no versionado)
-│   ├── configExample.php       Plantilla de configuración
+│   ├── env.php                 Cargador de variables de entorno (.env)
+│   ├── configExample.php       Referencia legacy (deprecated)
 │   ├── db.php                  Fábrica de conexión PDO
 │   ├── helpers.php             Validación, filtros y respuestas JSON
 │   └── stats.php               Cálculos estadísticos
-└── assets/vendor/              Librerías JS locales (Alpine, amCharts, Chart.js)
+└── assets/vendor/              Librerías JS locales (Alpine, amCharts)
 ```
 
 ## Endpoints API
@@ -281,7 +281,7 @@ Exporta a un archivo CSV multi-sección compatible con Excel.
 - Genera una sección separada por cada código cuando se pasan múltiples valores.
 
 ### POST /api/exportar_reporte.php
-Genera un reporte PDF institucional usando TCPDF.
+Genera un reporte PDF usando TCPDF.
 
 **Parámetros:**
 - `csrf_token`: Token CSRF de sesión
@@ -331,16 +331,15 @@ Catálogo de asignaciones para poblar el filtro opcional de asignación.
 ## Notas de Desarrollo
 
 - La aplicación corre sin necesidad de build step o compilación.
-- Alpine.js, Chart.js y amCharts 5 se sirven desde `assets/vendor/` (sin CDN externo).
-- La base de datos debe estar configurada en `includes/config.php` (ver `includes/configExample.php`).
+- Alpine.js y amCharts 5 se sirven desde `assets/vendor/` (sin CDN externo).
+- La base de datos debe estar configurada en variables de entorno (`.env`) usando la plantilla `.env.example`.
 - Todos los endpoints validan parámetros y devuelven mensajes de error en JSON consistentes.
 - Los filtros de contexto (planta, mini, equipo, fechas, programado) se construyen de forma centralizada en `tmConstruirFiltrosTmDesdeRequest()` dentro de `helpers.php`.
 
 ## Notas para Desarrolladores
 
 - **Estado y limpieza:** al volver al menú principal se debe limpiar también el estado local del modal (`modalExportar.secciones.*`) para evitar que los chips de selección queden persistentes entre aperturas. Ver función `limpiarFiltros()` en [assets/js/app.js](assets/js/app.js).
-- **Chart.js:** los histogramas de uptime y downtime se guardan en `this.charts.histUt` y `this.charts.histDt` respectivamente; usar exactamente esos nombres al invocar `toBase64Image()` (sensible a mayúsculas).
-- **amCharts 5:** el ciclo de vida del root es crítico. Nunca crear un nuevo root sobre el mismo nodo DOM sin haber dispuesto el anterior. Ver guardarles en [AGENTS.md](AGENTS.md).
+- **amCharts 5:** todas las visualizaciones usan amCharts. El ciclo de vida del root es crítico: nunca crear un nuevo root sobre el mismo nodo DOM sin haber dispuesto el anterior.
 - **Exportación Excel:** `api/exportar_excel.php` acepta los mismos filtros que los endpoints JSON. Para pasar varios códigos, usar cadena separada por comas (`codigo=D202,D203`). El decimal se formatea con coma para locales ES mediante `formatearDecimalCsv()` en [api/exportar_excel.php](api/exportar_excel.php).
 - **Exportación Excel/PDF:** ambos endpoints se consumen por `POST` con `payload` JSON y `csrf_token`.
 - **Exportación PDF:** `api/exportar_reporte.php` recibe imágenes en base64 desde el frontend y arma el PDF institucional con TCPDF.
@@ -353,4 +352,40 @@ Catálogo de asignaciones para poblar el filtro opcional de asignación.
 - La llave se valida en servidor (no frontend).
 - GET del dashboard local sigue permitido por mismo origen.
 - POST del dashboard local sigue validado con CSRF.
-- Respuesta 401: API key ausente o invalida.
+- Respuesta 401: API key ausente o inválida.
+
+### Generar API key
+
+1. Genera una llave segura de 32 bytes aleatorios en PowerShell:
+
+```powershell
+$bytes = New-Object byte[] 32
+[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+($bytes | ForEach-Object { $_.ToString('x2') }) -join ''
+```
+
+2. Copia el valor generado y configúralo en `.env`:
+
+```env
+TM_INTEGRATION_API_KEY=TU_KEY_GENERADA
+```
+
+3. Opcional (rotación sin downtime): define dos llaves activas temporalmente:
+
+```env
+TM_INTEGRATION_API_KEYS=KEY_NUEVA,KEY_ANTERIOR
+```
+
+4. Configura el portal principal para enviar la llave en cada request backend a backend:
+   - `X-API-Key: TU_KEY_GENERADA`
+   - o `Authorization: Bearer TU_KEY_GENERADA`
+
+5. Prueba la integración:
+
+```powershell
+Invoke-WebRequest `
+  -Uri "http://localhost/tiempos_muertos/api/opciones_equipos.php?fechaIni=2025-01-01&fechaFin=2025-01-31" `
+  -Headers @{ "X-API-Key" = "TU_KEY_GENERADA" }
+```
+
+Si la llave es válida, el endpoint responde `200` con JSON.

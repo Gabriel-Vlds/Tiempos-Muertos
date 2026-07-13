@@ -104,13 +104,13 @@ $pdo = getDB();
 
                     <div class="modal-estadisticas__contenido">
                         <div class="modal-estadisticas__encabezado">
-                            <h3 x-text="modalEstadisticas.tipo === 'uptime' ? 'Estadisticas-Uptime hasta reincidencia de codigo TM' : 'Estadisticas-Distribucion por clases'"></h3>
+                            <h3 x-text="modalEstadisticas.tipo === 'uptime' ? 'Estadísticas-Uptime hasta reincidencia de código TM' : 'Estadísticas-Distribución por clases'"></h3>
                             <button type="button" class="modal-estadisticas__cerrar" @click="cerrarModalEstadisticas()">x</button>
                         </div>
 
                         <div class="modal-estadisticas__body">
                             <div class="seccion-grafica__encabezado seccion-grafica__encabezado--modal">
-                                <h2 x-text="tituloGraficaVisible('estadisticas', modalEstadisticas.tipo === 'uptime' ? 'Estadisticas-Uptime hasta reincidencia de codigo TM' : 'Estadisticas-Distribucion por clases')"></h2>
+                                <h2 x-text="tituloGraficaVisible('estadisticas', modalEstadisticas.tipo === 'uptime' ? 'Estadísticas-Uptime hasta reincidencia de código TM' : 'Estadísticas-Distribución por clases')"></h2>
                                 <button type="button" id="descargar-estadisticas-modal" class="boton-descarga-modal" aria-label="Descargar gráfica" title="Descargar gráfica">
                                     <img class="boton-icono-archivo" src="assets/imagenes/download-svgrepo-com.svg" alt="" aria-hidden="true">
                                 </button>
@@ -202,24 +202,24 @@ $pdo = getDB();
 
                     <div class="tabla-estadisticas tabla-indice-riesgo"
                         x-show="construirFilasIndiceRiesgoVista().length > 0">
-                        <h3>Indice de codigos TM</h3>
+                        <h3>Índice de códigos TM</h3>
                         <div class="tabla-indice-riesgo__controles">
                             <input
                                 type="search"
                                 class="tabla-indice-riesgo__buscador"
                                 x-model="riesgoTablaBusqueda"
                                 @input="onBuscarIndiceRiesgoVista()"
-                                placeholder="Buscar codigo TM"
-                                aria-label="Buscar codigo TM">
+                                placeholder="Buscar código TM"
+                                aria-label="Buscar código TM">
                             <div class="tabla-indice-riesgo__paginacion">
-                                <span x-text="`Pagina ${riesgoTablaPaginaActual} de ${totalPaginasIndiceRiesgoVista()}`"></span>
+                                <span x-text="`Página ${riesgoTablaPaginaActual} de ${totalPaginasIndiceRiesgoVista()}`"></span>
                                 <button
                                     type="button"
                                     class="boton-secundario tabla-indice-riesgo__boton-icono tabla-indice-riesgo__boton-icono--prev"
                                     @click="retrocederPaginaIndiceRiesgoVista()"
                                     :disabled="riesgoTablaPaginaActual <= 1"
-                                    aria-label="Pagina anterior"
-                                    title="Pagina anterior">
+                                    aria-label="Página anterior"
+                                    title="Página anterior">
                                     <img src="assets/imagenes/next-svgrepo-com.svg" alt="" aria-hidden="true">
                                 </button>
                                 <button
@@ -227,8 +227,8 @@ $pdo = getDB();
                                     class="boton-secundario tabla-indice-riesgo__boton-icono"
                                     @click="avanzarPaginaIndiceRiesgoVista()"
                                     :disabled="riesgoTablaPaginaActual >= totalPaginasIndiceRiesgoVista()"
-                                    aria-label="Pagina siguiente"
-                                    title="Pagina siguiente">
+                                    aria-label="Página siguiente"
+                                    title="Página siguiente">
                                     <img src="assets/imagenes/next-svgrepo-com.svg" alt="" aria-hidden="true">
                                 </button>
                             </div>
@@ -237,8 +237,8 @@ $pdo = getDB();
                             <thead>
                                 <tr>
                                     <th>#</th>
-                                    <th>Codigo</th>
-                                    <th>Descripcion</th>
+                                    <th>Código</th>
+                                    <th>Descripción</th>
                                     <th>Eventos</th>
                                     <th>Horas</th>
                                 </tr>
@@ -263,7 +263,7 @@ $pdo = getDB();
                             </tbody>
                         </table>
                         <p class="tabla-estadisticas__vacia" x-show="construirFilasIndiceRiesgoVistaFiltradas().length === 0">
-                            No hay codigos que coincidan con la busqueda.
+                            No hay códigos que coincidan con la búsqueda.
                         </p>
                     </div>
                 </section>
@@ -289,7 +289,7 @@ $pdo = getDB();
                             <div class="grafica-card__body">
                                 <h3>Tendencia</h3>
                                 <p>Evolución por formato del TM seleccionado.</p>
-                                <small>Click para abrir la gráfica de tendencia en modal.</small>
+                                <small>Haz clic para abrir la gráfica de tendencia en modal.</small>
                             </div>
                         </button>
 
@@ -300,7 +300,7 @@ $pdo = getDB();
                             <div class="grafica-card__body">
                                 <h3>Tiempo disponible</h3>
                                 <p>Comparación de uptime con TM seleccionado y otros TM.</p>
-                                <small>Click para abrir la gráfica de tiempo disponible en modal.</small>
+                                <small>Haz clic para abrir la gráfica de tiempo disponible en modal.</small>
                             </div>
                         </button>
                     </div>
@@ -329,7 +329,7 @@ $pdo = getDB();
                             <div class="grafica-card__body">
                                 <h3>Downtime</h3>
                                 <p>Histograma y tabla de intervalos de downtime.</p>
-                                <small>Click para abrir una ventana que muestre las estadisticas de Downtime</small>
+                                <small>Haz clic para abrir una ventana que muestre las estadísticas de Downtime</small>
                             </div>
                         </button>
 
@@ -340,7 +340,7 @@ $pdo = getDB();
                             <div class="grafica-card__body">
                                 <h3>Uptime</h3>
                                 <p>Histograma y tabla de intervalos de uptime.</p>
-                                <small>Click par abrir una ventana que muestre las estadisticas de Uptime</small>
+                                <small>Haz clic para abrir una ventana que muestre las estadísticas de Uptime</small>
                             </div>
                         </button>
                     </div>
@@ -356,7 +356,7 @@ $pdo = getDB();
 
                     <div class="modal-tendencia__contenido">
                         <div class="modal-tendencia__encabezado">
-                            <h3 x-text="modalTendencia.tipo === 'tendencia' ? 'Tendencia por periodo' : 'Tiempo disponible'"></h3>
+                            <h3 x-text="modalTendencia.tipo === 'tendencia' ? 'Tendencia por período' : 'Tiempo disponible'"></h3>
                             <button type="button" class="modal-tendencia__cerrar" @click="cerrarModalTendencia()">x</button>
                         </div>
 
@@ -440,7 +440,7 @@ $pdo = getDB();
 
                     <label>
                         Equipo
-                        <select id="select-equipo" x-model="filtros.equipo" @change="onCambioEquipo(); cargarOpcionesCodigos()">
+                        <select id="select-equipo" x-model="filtros.equipo" @change="onCambioEquipo()">
                             <option value="" :disabled="vistaActiva === 'riesgo'" x-text="vistaActiva === 'riesgo' ? 'Selecciona un equipo' : 'Todos'"></option>
                             <template x-for="equipo in opcionesEquipos" :key="equipo">
                                 <option :value="equipo" x-text="equipo"></option>
@@ -456,7 +456,7 @@ $pdo = getDB();
                     </label>
 
                     <label>
-                        Asignacion
+                        Asignación
                         <select x-model="filtros.asignacion" @change="onCambioAsignacion()">
                             <option value="">Todas</option>
                             <template x-for="asignacion in opcionesAsignaciones" :key="asignacion">

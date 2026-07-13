@@ -29,6 +29,8 @@ function dashboard() {
             abierto: false,
         tipo: 'tendencia',
         },
+        modalExportacionCargando: false,
+        solicitudesOpcionesExportacionEnCurso: {},
 
         vistasDisponibles: [
             {
@@ -862,7 +864,7 @@ function dashboard() {
 
         tituloUptimeReincidencia() {
             const codigo = this.obtenerCodigoSeleccionado().codigo || '';
-            return `Uptime hasta reincidencia de codigo  ${codigo}`.trim();
+            return `Uptime hasta reincidencia de código ${codigo}`.trim();
         },
 
         tituloGraficaSolo(tituloBase) {
@@ -936,7 +938,7 @@ function dashboard() {
                 return 'Selecciona una planta y un equipo para ver la gráfica.';
             }
             if (vista === 'riesgo') {
-                return 'Selecciona fecha inicio, fecha fin, planta y equipo para ver la grafica.';
+                return 'Selecciona fecha inicio, fecha fin, planta y equipo para ver la gráfica.';
             }
 
             return 'Debes seleccionar una planta, un equipo y un código de TM para mostrar la gráfica.';
@@ -1065,38 +1067,46 @@ function dashboard() {
         },
 
         async abrirModalExportacion(tipoModal = 'csv') {
+            if (this.modalExportacionCargando) return;
             const modal = this.obtenerModalExportacion(tipoModal);
             if (!modal) return;
 
-            modal.secciones = this.crearFiltrosExportacionBase();
-            modal.comunes.fechaIni = this.filtros.fechaIni;
-            modal.comunes.fechaFin = this.filtros.fechaFin;
-            modal.comunes.pesoHoras = this.filtros.pesoHoras;
-            modal.comunes.pesoEventos = this.filtros.pesoEventos;
+            this.modalExportacionCargando = true;
 
-            this.sincronizarModalExportacionDrilldown();
+            try {
 
-            await Promise.all([
-                this.cargarOpcionesExportacionSeccion('ponderacion', tipoModal),
-                this.cargarOpcionesExportacionSeccion('riesgo', tipoModal),
-                this.cargarOpcionesExportacionSeccion('tendencia', tipoModal),
-                this.cargarOpcionesExportacionSeccion('estadisticas', tipoModal),
-                this.cargarOpcionesCodigosExportacion('riesgo', tipoModal),
-                this.cargarOpcionesCodigosExportacion('tendencia', tipoModal),
-                this.cargarOpcionesCodigosExportacion('estadisticas', tipoModal),
-            ]);
+                modal.secciones = this.crearFiltrosExportacionBase();
+                modal.comunes.fechaIni = this.filtros.fechaIni;
+                modal.comunes.fechaFin = this.filtros.fechaFin;
+                modal.comunes.pesoHoras = this.filtros.pesoHoras;
+                modal.comunes.pesoEventos = this.filtros.pesoEventos;
 
-            // Reaplica filtros tras cargar opciones: x-model puede vaciar selects ocultos antes de abrir.
-            modal.secciones = this.crearFiltrosExportacionBase();
-            this.sincronizarModalExportacionDrilldown();
+                this.sincronizarModalExportacionDrilldown();
 
-            if (tipoModal === 'reporte') {
-                this.modalExportar.abierto = false;
-            } else {
-                this.modalExportarReporte.abierto = false;
+                await Promise.all([
+                    this.cargarOpcionesExportacionSeccion('ponderacion', tipoModal),
+                    this.cargarOpcionesExportacionSeccion('riesgo', tipoModal),
+                    this.cargarOpcionesExportacionSeccion('tendencia', tipoModal),
+                    this.cargarOpcionesExportacionSeccion('estadisticas', tipoModal),
+                    this.cargarOpcionesCodigosExportacion('riesgo', tipoModal),
+                    this.cargarOpcionesCodigosExportacion('tendencia', tipoModal),
+                    this.cargarOpcionesCodigosExportacion('estadisticas', tipoModal),
+                ]);
+
+                // Reaplica filtros tras cargar opciones: x-model puede vaciar selects ocultos antes de abrir.
+                modal.secciones = this.crearFiltrosExportacionBase();
+                this.sincronizarModalExportacionDrilldown();
+
+                if (tipoModal === 'reporte') {
+                    this.modalExportar.abierto = false;
+                } else {
+                    this.modalExportarReporte.abierto = false;
+                }
+
+                modal.abierto = true;
+            } finally {
+                this.modalExportacionCargando = false;
             }
-
-            modal.abierto = true;
         },
 
         // Abre el modal de exportación con una copia de los filtros actuales.
@@ -1324,7 +1334,7 @@ function dashboard() {
             try {
                 return grafica.canvas.toDataURL(mime, calidad);
             } catch (err) {
-                console.warn('No se pudo exportar la imagen de la grafica con el formato indicado:', err);
+                console.warn('No se pudo exportar la imagen de la gráfica con el formato indicado:', err);
                 return grafica.canvas.toDataURL('image/png');
             }
         },
@@ -1519,10 +1529,10 @@ function dashboard() {
                 { clave: 'riesgo', titulo: this.tituloGrafica('riesgo', 'Riesgo', { incluirTm: false }), imagen: capturaOCanvas('riesgo', this.charts.riesgo) },
                 { clave: 'tendencia_mes', titulo: this.tituloGrafica('tendencia', 'Tendencia por Mes'), imagen: capturaOCanvas('tendencia_mes', null) },
                 { clave: 'tendencia_semana', titulo: this.tituloGrafica('tendencia', 'Tendencia por Semana'), imagen: capturaOCanvas('tendencia_semana', null) },
-                { clave: 'tendencia_dia', titulo: this.tituloGrafica('tendencia', 'Tendencia por Dia'), imagen: capturaOCanvas('tendencia_dia', null) },
+                { clave: 'tendencia_dia', titulo: this.tituloGrafica('tendencia', 'Tendencia por Día'), imagen: capturaOCanvas('tendencia_dia', null) },
                 { clave: 'uptime_vs_downtime_mes', titulo: this.tituloGrafica('tendencia', 'Tiempo disponible por Mes'), imagen: capturaOCanvas('uptime_vs_downtime_mes', this.charts.uptimeVsDowntime) },
                 { clave: 'uptime_vs_downtime_semana', titulo: this.tituloGrafica('tendencia', 'Tiempo disponible por Semana'), imagen: capturaOCanvas('uptime_vs_downtime_semana', null) },
-                { clave: 'uptime_vs_downtime_dia', titulo: this.tituloGrafica('tendencia', 'Tiempo disponible por Dia'), imagen: capturaOCanvas('uptime_vs_downtime_dia', null) },
+                { clave: 'uptime_vs_downtime_dia', titulo: this.tituloGrafica('tendencia', 'Tiempo disponible por Día'), imagen: capturaOCanvas('uptime_vs_downtime_dia', null) },
                 { clave: 'estadisticas_downtime', titulo: this.tituloGrafica('estadisticas', 'Downtime'), imagen: capturaOCanvas('estadisticas_downtime', null) },
                 { clave: 'estadisticas_uptime', titulo: this.tituloGrafica('estadisticas', 'Uptime'), imagen: capturaOCanvas('estadisticas_uptime', null) },
             ].map(item => ({ ...item, mimeImagen, incluida: Boolean(item.imagen) }));
@@ -1540,7 +1550,7 @@ function dashboard() {
                 tablas: {
                     riesgo: {
                         indices: {
-                            titulo: 'Riesgo - Indice de codigos TM',
+                            titulo: 'Riesgo - Índice de códigos TM',
                             filas: tablaIndiceRiesgo,
                         },
                     },
@@ -1587,6 +1597,30 @@ function dashboard() {
             return Math.max(1, Math.round(base * escala));
         },
 
+        obtenerFactorTituloEjePdf() {
+            return 1.265;
+        },
+
+        escalarTituloEjeReporte(valorBase = 12) {
+            const tamanoBase = this.escalarTamanoDatoReporte(valorBase);
+            const factor = Number(this.obtenerFactorTituloEjePdf() || 1);
+            return Math.max(1, Math.round(tamanoBase * factor));
+        },
+
+        configurarEtiquetasEjeXReporte(axis, rotacion = -55) {
+            const renderer = typeof axis?.get === 'function' ? axis.get('renderer') : null;
+            const labels = renderer?.labels?.template;
+            if (!labels?.setAll) return;
+
+            labels.setAll({
+                rotation: Number(rotacion),
+                centerY: am5.p50,
+                centerX: am5.p100,
+                oversizedBehavior: 'truncate',
+                maxWidth: 110,
+            });
+        },
+
         async renderizarPonderacionOffscreen(datos, mime, calidad) {
             if (!datos?.length) return '';
             const data = [...datos]
@@ -1598,7 +1632,7 @@ function dashboard() {
                 }));
 
             const escala = this.obtenerEscalaGraficasReporte();
-            const tamanoEjeReporte = this.escalarTamanoDatoReporte(12);
+            const tamanoEjeReporte = this.escalarTituloEjeReporte(12);
             const tamanoEtiquetaPonderacion = this.escalarTamanoDatoReporte(9);
             const alturaGrafica = Math.round(Math.max(520, (data.length * 22) + 140) * escala);
             const host = document.createElement('div');
@@ -1639,6 +1673,7 @@ function dashboard() {
                     min: 0,
                     renderer: am5xy.AxisRendererX.new(root, {}),
                 }));
+                this.configurarEtiquetasEjeXReporte(xAxis, -50);
                 this.agregarTituloEje(xAxis, root, 'Ponderacion', 'x', tamanoEjeReporte);
                 this.agregarTituloEje(yAxis, root, 'Equipo', 'y', tamanoEjeReporte);
 
@@ -1724,7 +1759,7 @@ function dashboard() {
         async renderizarRiesgoOffscreen(datos, mime, calidad) {
             if (!datos?.length) return '';
             const escala = this.obtenerEscalaGraficasReporte();
-            const tamanoEjeReporte = this.escalarTamanoDatoReporte(12);
+            const tamanoEjeReporte = this.escalarTituloEjeReporte(12);
             const dimensionMarcador = this.escalarTamanoDatoReporte(30);
             const radioMarcador = this.escalarTamanoDatoReporte(12);
             const tamanoIndiceMarcador = this.escalarTamanoDatoReporte(14);
@@ -1747,12 +1782,14 @@ function dashboard() {
                     panY: false,
                     wheelX: 'none',
                     wheelY: 'none',
+                    layout: root.verticalLayout,
                 }));
 
                 const xAxis = chart.xAxes.push(am5xy.ValueAxis.new(root, {
                     min: 0,
                     renderer: am5xy.AxisRendererX.new(root, {}),
                 }));
+                this.configurarEtiquetasEjeXReporte(xAxis, -50);
                 const yAxis = chart.yAxes.push(am5xy.ValueAxis.new(root, {
                     min: 0,
                     renderer: am5xy.AxisRendererY.new(root, {}),
@@ -2230,9 +2267,13 @@ function dashboard() {
             const intervaloForzado = String(opciones?.intervaloForzado || '').trim().toLowerCase();
             const modoEstatico = opciones?.modoEstatico === true;
             const escalaTexto = Number(opciones?.escalaTexto || 1);
-            const tamanoEje = Math.max(1, Math.round(12 * escalaTexto));
-            const tamanoLeyenda = Math.max(1, Math.round(11 * escalaTexto));
+            const escalaLeyendaInteractiva = Number(opciones?.escalaLeyendaInteractiva || 1);
+            const tamanoEje = Number(opciones?.tamanoEje) > 0
+                ? Number(opciones.tamanoEje)
+                : Math.max(1, Math.round(12 * escalaTexto));
+            const tamanoLeyenda = Math.max(1, Math.round(11 * escalaTexto * escalaLeyendaInteractiva));
             const tamanoEtiquetaFormato = Math.max(1, Math.round(10 * escalaTexto));
+            const tamanoMarcadorLeyenda = Math.max(1, Math.round(11 * escalaLeyendaInteractiva));
 
             const alturaEtiquetaFormato = 3.0;
 
@@ -2259,6 +2300,9 @@ function dashboard() {
                 renderer: am5xy.AxisRendererX.new(root, { minGridDistance: 70 }),
                 tooltip: am5.Tooltip.new(root, {}),
             }));
+            if (modoEstatico) {
+                this.configurarEtiquetasEjeXReporte(xAxis, -55);
+            }
             xAxis.get('dateFormats')['day'] = 'dd/MM';
             xAxis.get('dateFormats')['week'] = "'Sem' ww";
             xAxis.get('dateFormats')['month'] = 'MMM yyyy';
@@ -2293,10 +2337,10 @@ function dashboard() {
                 verticalScrollbar: am5.Scrollbar.new(root, { orientation: 'vertical' }),
             }));
             legend.valueLabels.template.set('forceHidden', true);
-            legend.markers.template.setAll({ width: 11, height: 11, centerY: am5.p50 });
+            legend.markers.template.setAll({ width: tamanoMarcadorLeyenda, height: tamanoMarcadorLeyenda, centerY: am5.p50 });
             legend.markerRectangles.template.setAll({
-                width: 11,
-                height: 11,
+                width: tamanoMarcadorLeyenda,
+                height: tamanoMarcadorLeyenda,
                 cornerRadiusTL: 1,
                 cornerRadiusTR: 1,
                 cornerRadiusBL: 1,
@@ -2911,6 +2955,8 @@ function dashboard() {
                     intervaloForzado,
                     modoEstatico: true,
                     escalaTexto: escalaDatos,
+                    escalaLeyendaInteractiva: 1.25,
+                    tamanoEje: this.escalarTituloEjeReporte(12),
                 });
                 if (!refs) return '';
 
@@ -2934,7 +2980,7 @@ function dashboard() {
             if (!Array.isArray(tendenciaTotal.series) || tendenciaTotal.series.length === 0) return '';
 
             const escala = this.obtenerEscalaGraficasReporte();
-            const tamanoEjeReporte = this.escalarTamanoDatoReporte(12);
+            const tamanoEjeReporte = this.escalarTituloEjeReporte(12);
             const host = document.createElement('div');
             host.style.position = 'fixed';
             host.style.left = '-10000px';
@@ -2971,6 +3017,7 @@ function dashboard() {
                     renderer: am5xy.AxisRendererX.new(root, { minGridDistance: 70 }),
                     tooltip: am5.Tooltip.new(root, {}),
                 }));
+                this.configurarEtiquetasEjeXReporte(xAxis, -55);
                 xAxis.get('dateFormats')['day'] = 'dd/MM';
                 xAxis.get('dateFormats')['week'] = "'Sem' ww";
                 xAxis.get('dateFormats')['month'] = 'MMM yyyy';
@@ -3032,7 +3079,7 @@ function dashboard() {
             if (tendenciaNormalizada.series.length === 0 || tendenciaNormalizada.formatos.length === 0) return '';
 
             const escala = this.obtenerEscalaGraficasReporte();
-            const tamanoEjeReporte = this.escalarTamanoDatoReporte(12);
+            const tamanoEjeReporte = this.escalarTituloEjeReporte(12);
             const tamanoLeyenda = this.escalarTamanoDatoReporte(11);
             const host = document.createElement('div');
             host.style.position = 'fixed';
@@ -3070,6 +3117,7 @@ function dashboard() {
                     renderer: am5xy.AxisRendererX.new(root, { minGridDistance: 70 }),
                     tooltip: am5.Tooltip.new(root, {}),
                 }));
+                this.configurarEtiquetasEjeXReporte(xAxis, -55);
                 xAxis.get('dateFormats')['day'] = 'dd/MM';
                 xAxis.get('dateFormats')['week'] = "'Sem' ww";
                 xAxis.get('dateFormats')['month'] = 'MMM yyyy';
@@ -3301,7 +3349,10 @@ function dashboard() {
             if (!Array.isArray(data) || data.length === 0) return '';
 
             const escala = this.obtenerEscalaGraficasReporte();
-            const tamanoEjeReporte = this.escalarTamanoDatoReporte(12);
+            const tamanoEjeReporte = this.escalarTituloEjeReporte(12);
+            const escalaLeyendaReporte = 1.25;
+            const tamanoFuenteLeyendaReporte = Math.max(1, Math.round(this.escalarTamanoDatoReporte(11) * escalaLeyendaReporte));
+            const tamanoMarcadorLeyendaReporte = Math.max(1, Math.round(this.escalarTamanoDatoReporte(10) * escalaLeyendaReporte));
             const host = document.createElement('div');
             host.style.position = 'fixed';
             host.style.left = '-10000px';
@@ -3321,12 +3372,14 @@ function dashboard() {
                     panY: false,
                     wheelX: 'none',
                     wheelY: 'none',
+                    layout: root.verticalLayout,
                 }));
 
                 const xAxis = chart.xAxes.push(am5xy.CategoryAxis.new(root, {
                     categoryField: 'periodo',
                     renderer: am5xy.AxisRendererX.new(root, { minGridDistance: 40 }),
                 }));
+                this.configurarEtiquetasEjeXReporte(xAxis, -45);
                 const yAxis = chart.yAxes.push(am5xy.ValueAxis.new(root, {
                     min: 0,
                     renderer: am5xy.AxisRendererY.new(root, {}),
@@ -3360,6 +3413,35 @@ function dashboard() {
                 if (serieTm) serieTm.data.setAll(data);
                 serieOtros.data.setAll(data);
 
+                const altoLeyendaReporte = Math.max(28, tamanoFuenteLeyendaReporte + tamanoMarcadorLeyendaReporte + 8);
+                const legendHost = chart.topAxesContainer.children.push(am5.Container.new(root, {
+                    width: am5.percent(100),
+                    height: altoLeyendaReporte,
+                    layout: root.verticalLayout,
+                    paddingBottom: 4,
+                }));
+                const legend = legendHost.children.push(am5.Legend.new(root, {
+                    centerX: am5.p50,
+                    x: am5.p50,
+                    width: am5.percent(100),
+                }));
+                legend.labels.template.setAll({
+                    fontSize: tamanoFuenteLeyendaReporte,
+                    fontWeight: '500',
+                });
+                legend.markers.template.setAll({
+                    width: tamanoMarcadorLeyendaReporte,
+                    height: tamanoMarcadorLeyendaReporte,
+                    centerY: am5.p50,
+                });
+                legend.markerRectangles.template.setAll({
+                    width: tamanoMarcadorLeyendaReporte,
+                    height: tamanoMarcadorLeyendaReporte,
+                });
+                legend.valueLabels.template.set('forceHidden', true);
+                const legendData = [serieUptime, ...(serieTm ? [serieTm] : []), serieOtros];
+                legend.data.setAll(legendData);
+
                 exporting = am5plugins_exporting.Exporting.new(root, {
                     filePrefix: `uptime_vs_downtime_${periodoNormalizado}_pdf`,
                     pngOptions: { quality: 1 },
@@ -3382,7 +3464,7 @@ function dashboard() {
             if (!bins.length) return '';
 
             const escala = this.obtenerEscalaGraficasReporte();
-            const tamanoEjeReporte = this.escalarTamanoDatoReporte(12);
+            const tamanoEjeReporte = this.escalarTituloEjeReporte(12);
             const host = document.createElement('div');
             host.style.position = 'fixed';
             host.style.left = '-10000px';
@@ -3409,13 +3491,7 @@ function dashboard() {
                     categoryField: 'intervalo',
                     renderer: am5xy.AxisRendererX.new(root, { minGridDistance: 40 }),
                 }));
-                xAxis.get('renderer').labels.template.setAll({
-                    rotation: -25,
-                    centerY: am5.p50,
-                    centerX: am5.p100,
-                    oversizedBehavior: 'truncate',
-                    maxWidth: 90,
-                });
+                this.configurarEtiquetasEjeXReporte(xAxis, -40);
 
                 const yAxis = chart.yAxes.push(am5xy.ValueAxis.new(root, {
                     min: 0,
@@ -3714,28 +3790,59 @@ function dashboard() {
         async cargarOpcionesExportacionSeccion(claveSeccion, tipoModal = 'csv') {
             const modal = this.obtenerModalExportacion(tipoModal);
             if (!modal) return;
-            try {
-                const filtros = this.obtenerFiltrosSeccionExportacion(claveSeccion, tipoModal);
-                const params = new URLSearchParams();
-                if (filtros.planta) params.set('planta', filtros.planta);
-                if (filtros.fechaFin) params.set('fechaFin', filtros.fechaFin);
-                if (filtros.programado) params.set('programado', filtros.programado);
-                if (filtros.asignacion) params.set('asignacion', filtros.asignacion);
 
-                const res = await fetch(`api/opciones_equipos.php?${params}`);
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                const equipos = await res.json();
+            const filtros = this.obtenerFiltrosSeccionExportacion(claveSeccion, tipoModal);
+            const params = new URLSearchParams();
+            if (filtros.planta) params.set('planta', filtros.planta);
+            if (filtros.fechaIni) params.set('fechaIni', filtros.fechaIni);
+            if (filtros.fechaFin) params.set('fechaFin', filtros.fechaFin);
+            if (filtros.programado) params.set('programado', filtros.programado);
+            if (filtros.asignacion) params.set('asignacion', filtros.asignacion);
 
-                if (!modal.opciones[claveSeccion]) {
-                    modal.opciones[claveSeccion] = {};
+            const endpoint = `api/opciones_equipos.php?${params}`;
+            const claveSolicitud = `${tipoModal}:${claveSeccion}:${endpoint}`;
+            if (this.solicitudesOpcionesExportacionEnCurso[claveSolicitud]) {
+                await this.solicitudesOpcionesExportacionEnCurso[claveSolicitud];
+                return;
+            }
+
+            const ejecutarCarga = async () => {
+                let ultimoError = null;
+                for (let intento = 1; intento <= 2; intento++) {
+                    try {
+                        const res = await fetch(endpoint);
+                        if (!res.ok) {
+                            const body = await res.text();
+                            throw new Error(`HTTP ${res.status}: ${body}`);
+                        }
+                        const equipos = await res.json();
+
+                        if (!modal.opciones[claveSeccion]) {
+                            modal.opciones[claveSeccion] = {};
+                        }
+
+                        modal.opciones[claveSeccion].equipos = Array.isArray(equipos) ? equipos : [];
+                        return;
+                    } catch (err) {
+                        ultimoError = err;
+                    }
                 }
 
-                modal.opciones[claveSeccion].equipos = Array.isArray(equipos) ? equipos : [];
+                throw ultimoError;
+            };
+
+            const promesa = ejecutarCarga();
+            this.solicitudesOpcionesExportacionEnCurso[claveSolicitud] = promesa;
+
+            try {
+                await promesa;
             } catch (err) {
-                console.error('Error cargando equipos para exportacion:', err);
+                console.error('Error cargando equipos para exportación:', err);
                 if (modal.opciones[claveSeccion]) {
                     modal.opciones[claveSeccion].equipos = [];
                 }
+            } finally {
+                delete this.solicitudesOpcionesExportacionEnCurso[claveSolicitud];
             }
         },
 
@@ -3768,7 +3875,7 @@ function dashboard() {
 
                 modal.opciones[claveSeccion].codigos = Array.isArray(lista) ? lista : [];
             } catch (err) {
-                console.error('Error cargando codigos para exportacion:', err);
+                console.error('Error cargando códigos para exportación:', err);
                 if (modal.opciones[claveSeccion]) {
                     modal.opciones[claveSeccion].codigos = [];
                 }
@@ -4037,17 +4144,50 @@ function dashboard() {
             this.aplicarFiltros();
         },
 
-        // Reinicia códigos cuando cambia el equipo.
-        onCambioEquipo() {
-            this.filtros.codigos = [];
-            this.filtros.codigo = '';
-            this.filtros.descripcion = '';
+        // Revalida códigos cuando cambia el equipo y conserva solo los que sigan vigentes.
+        async onCambioEquipo() {
+            const codigosPrevios = Array.isArray(this.filtros.codigos)
+                ? [...new Set(this.filtros.codigos.map(codigo => String(codigo).trim()).filter(Boolean))]
+                : [];
+
             this.seleccion.equipo = this.filtros.equipo || null;
-            this.seleccion.codigo = null;
-            this.seleccion.descripcion = null;
-            // Vuelve a pedir códigos porque el equipo ya reduce el conjunto que tiene sentido mostrar.
-            this.cargarOpcionesAsignaciones();
-            this.cargarOpcionesCodigos();
+
+            // El equipo cambia el universo de códigos/asignaciones: recarga y después valida selección previa.
+            await this.cargarOpcionesAsignaciones();
+            await this.cargarOpcionesCodigos();
+
+            const codigosDisponibles = new Set(
+                (Array.isArray(this.opcionesCodigos) ? this.opcionesCodigos : [])
+                    .map(item => String(item?.Codigo || '').trim())
+                    .filter(Boolean)
+            );
+
+            const codigosVigentes = codigosPrevios.filter(codigo => codigosDisponibles.has(codigo));
+
+            if (codigosVigentes.length > 0) {
+                this.filtros.codigos = codigosVigentes;
+
+                if (this.vistaActiva === 'riesgo') {
+                    this.filtros.codigo = codigosVigentes.join(',');
+                    this.filtros.descripcion = '';
+                } else {
+                    const codigoPrincipal = codigosVigentes[0];
+                    const descripcion = this.opcionesCodigos.find(item => item.Codigo === codigoPrincipal)?.Descripcion || '';
+                    this.filtros.codigos = [codigoPrincipal];
+                    this.filtros.codigo = codigoPrincipal ? `${codigoPrincipal}|${descripcion}` : '';
+                    this.filtros.descripcion = descripcion;
+                }
+
+                this.seleccion.codigo = this.filtros.codigos[0] || null;
+                this.seleccion.descripcion = this.filtros.descripcion || null;
+            } else {
+                this.filtros.codigos = [];
+                this.filtros.codigo = '';
+                this.filtros.descripcion = '';
+                this.seleccion.codigo = null;
+                this.seleccion.descripcion = null;
+            }
+
             if (this.hayModalExportacionAbierto()) this.sincronizarModalExportacionDrilldown();
             this.aplicarFiltros();
         },
@@ -4672,12 +4812,12 @@ function dashboard() {
 
         asegurarRootTendencia(contenedor) {
             if (!(contenedor instanceof Element)) {
-                throw new Error('Contenedor de tendencia invalido.');
+                throw new Error('Contenedor de tendencia inválido.');
             }
 
             let host = this.obtenerHostTendencia(contenedor);
             if (!(host instanceof Element)) {
-                throw new Error('Host de tendencia invalido.');
+                throw new Error('Host de tendencia inválido.');
             }
 
             const rootVivo = (rootRef) => {
@@ -4893,12 +5033,12 @@ function dashboard() {
 
         asegurarRootTendenciaTotal(contenedor) {
             if (!(contenedor instanceof Element)) {
-                throw new Error('Contenedor de tendencia total invalido.');
+                throw new Error('Contenedor de tendencia total inválido.');
             }
 
             let host = this.obtenerHostTendenciaTotal(contenedor);
             if (!(host instanceof Element)) {
-                throw new Error('Host de tendencia total invalido.');
+                throw new Error('Host de tendencia total inválido.');
             }
 
             const rootVivo = (rootRef) => {
@@ -5208,6 +5348,13 @@ function dashboard() {
         */
         async cargarOpcionesEquipos() {
             try {
+                const equipoPersistido = String(this.filtros.equipo || '').trim();
+                if (equipoPersistido) {
+                    const listaActual = Array.isArray(this.opcionesEquipos) ? this.opcionesEquipos : [];
+                    this.opcionesEquipos = [equipoPersistido, ...listaActual.filter(item => item !== equipoPersistido)];
+                    this.seleccion.equipo = equipoPersistido;
+                }
+
                 const params = new URLSearchParams();
                 if (this.filtros.planta) {
                     params.set('planta', this.filtros.planta);
@@ -5227,14 +5374,32 @@ function dashboard() {
                     if (this.opcionesEquipos.includes(current)) {
                         this.seleccion.equipo = current;
                     } else {
-                        this.filtros.equipo = '';
-                        this.seleccion.equipo = null;
+                        // Si el backend no devuelve el valor persistido, lo preservamos en el select.
+                        this.opcionesEquipos = [current, ...this.opcionesEquipos.filter(item => item !== current)];
+                        this.seleccion.equipo = current;
                     }
                 } else {
                     this.seleccion.equipo = null;
                 }
+
+                await this.esperarRender();
+                const selectEquipo = document.getElementById('select-equipo');
+                if (selectEquipo) {
+                    selectEquipo.value = current;
+                }
             } catch (err) {
                 console.error('Error cargando equipos:', err);
+                const current = this.filtros.equipo || '';
+                if (current) {
+                    this.opcionesEquipos = [current, ...(Array.isArray(this.opcionesEquipos) ? this.opcionesEquipos : []).filter(item => item !== current)];
+                    this.seleccion.equipo = current;
+                }
+
+                await this.esperarRender();
+                const selectEquipo = document.getElementById('select-equipo');
+                if (selectEquipo) {
+                    selectEquipo.value = current;
+                }
             }
         },
 
@@ -5560,11 +5725,35 @@ function dashboard() {
             if (serieTm) serieTm.data.setAll(data);
             serieOtros.data.setAll(data);
 
-            const legend = chart.children.unshift(am5.Legend.new(root, {
+            const escalaLeyendaModal = 1.25;
+            const tamanoFuenteLeyendaModal = Math.max(1, Math.round(11 * escalaLeyendaModal));
+            const tamanoMarcadorLeyendaModal = Math.max(1, Math.round(10 * escalaLeyendaModal));
+            const altoLeyendaModal = Math.max(28, tamanoFuenteLeyendaModal + tamanoMarcadorLeyendaModal + 8);
+            const legendHost = chart.topAxesContainer.children.push(am5.Container.new(root, {
+                width: am5.percent(100),
+                height: altoLeyendaModal,
+                layout: root.verticalLayout,
+                paddingBottom: 4,
+            }));
+            const legend = legendHost.children.push(am5.Legend.new(root, {
                 centerX: am5.p50,
                 x: am5.p50,
-                marginBottom: 8,
+                width: am5.percent(100),
             }));
+            legend.labels.template.setAll({
+                fontSize: tamanoFuenteLeyendaModal,
+                fontWeight: '500',
+            });
+            legend.markers.template.setAll({
+                width: tamanoMarcadorLeyendaModal,
+                height: tamanoMarcadorLeyendaModal,
+                centerY: am5.p50,
+            });
+            legend.markerRectangles.template.setAll({
+                width: tamanoMarcadorLeyendaModal,
+                height: tamanoMarcadorLeyendaModal,
+            });
+            legend.valueLabels.template.set('forceHidden', true);
             const legendData = [serieUptime, ...(serieTm ? [serieTm] : []), serieOtros];
             legend.data.setAll(legendData);
 
@@ -5866,7 +6055,7 @@ function dashboard() {
             }).filter((punto) => Number.isFinite(punto.x) && Number.isFinite(punto.y));
 
             if (scatterData.length === 0) {
-                this.mensajeVista = 'No hay puntos validos para dibujar la grafica de riesgo.';
+                this.mensajeVista = 'No hay puntos válidos para dibujar la gráfica de riesgo.';
                 return;
             }
 
@@ -6206,6 +6395,7 @@ function dashboard() {
             const refs = periodo === 'mes'
                 ? this.construirGraficaTendenciaModalStackedAreaAmcharts(root, host, datos, {
                     intervaloForzado: 'month',
+                    escalaLeyendaInteractiva: 1.25,
                 })
                 : this.construirGraficaTendenciaAgrupadaAmcharts(root, host, datos, periodo);
             if (!refs) {

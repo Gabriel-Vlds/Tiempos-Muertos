@@ -14,7 +14,7 @@ function exportarCsvSecciones(array $secciones, string $nombreArchivo): void {
     // Canal de escritura en streaming (evita construir todo el CSV en memoria).
     $salida = fopen('php://output', 'w');
     if ($salida === false) {
-        jsonError('No se pudo abrir la salida de exportacion.', 500);
+        jsonError('No se pudo abrir la salida de exportación.', 500);
     }
 
     // BOM UTF-8 para compatibilidad con Excel en Windows.
@@ -169,10 +169,10 @@ function formatearDecimalCsv($valor): string {
     Evita consultas ambiguas y errores de interpretación SQL. */
 function validarFechaRequerida(string $fecha, string $nombreCampo): void {
     if ($fecha === '') {
-        jsonError("Falta el parametro: {$nombreCampo}");
+        jsonError("Falta el parámetro: {$nombreCampo}");
     }
     if (!validarFecha($fecha)) {
-        jsonError('Formato de fecha invalido. Usa YYYY-MM-DD.');
+        jsonError('Formato de fecha inválido. Usa YYYY-MM-DD.');
     }
 }
 
@@ -404,7 +404,7 @@ function consultarEstadisticas(PDO $pdo, array $filtros): array {
     // Orquestador estadístico (similares: consultarSerieHistograma y consultarEstadisticasPorCodigo).
    $tipoEstadistica = strtolower(normalizarTexto($filtros['tipoEstadistica'] ?? 'ambos'));
    if (!in_array($tipoEstadistica, ['ambos', 'downtime', 'uptime'])){
-    jsonError('Tipo de estadistica invalido. Usa Downtime, uptime o ambos (valor por defecto).');
+    jsonError('Tipo de estadística inválido. Usa Downtime, uptime o ambos (valor por defecto).');
    }
 
    $plantaLabel = normalizarTexto($filtros['planta'] ?? '') ?: 'Todas';
@@ -420,8 +420,8 @@ function consultarEstadisticas(PDO $pdo, array $filtros): array {
    }
 
    return [
-    'titulo' => 'Estadisticas de TM' . ($codigo ? " - Codigo: $codigo" : ''),
-    'headers' => ['Planta', 'Equipo', 'CodigoTM', 'Tipo', 'Inicio', 'Fin', 'Frecuencia', 'Densidad', 'DensidadAcumulada'],
+    'titulo' => 'Estadísticas de TM' . ($codigo ? " - Código: $codigo" : ''),
+    'headers' => ['Planta', 'Equipo', 'Código TM', 'Tipo', 'Inicio', 'Fin', 'Frecuencia', 'Densidad', 'Densidad acumulada'],
     'rows' => array_map(static function (array $row) use ($plantaLabel, $equipoLabel, $codigo): array {
         return [
             $plantaLabel,
@@ -512,13 +512,13 @@ try {
         // Flujo principal: payload serializado desde modal de exportación.
         $payload = json_decode($payloadJson, true);
         if (!is_array($payload)) {
-            jsonError('No se pudo interpretar el payload de exportacion.');
+            jsonError('No se pudo interpretar el payload de exportación.');
         }
     } else {
         // Fallback legacy: solo se permite para vista drilldown histórica.
         $vista = normalizarTexto(getParam('vista', ''));
         if ($vista !== 'drilldown') {
-            jsonError('Falta el payload de exportacion.');
+            jsonError('Falta el payload de exportación.');
         }
         $payload = construirPayloadLegado();
     }
@@ -549,7 +549,7 @@ try {
     }
 
     if (empty($secciones)) {
-        jsonError('No hay secciones validas para exportar.');
+        jsonError('No hay secciones válidas para exportar.');
     }
 
     $nombreBase = 'export_drilldown_' . date('Ymd_His');
