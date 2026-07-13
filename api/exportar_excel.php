@@ -5,26 +5,31 @@ require __DIR__ . '/../includes/stats.php';
 
 /* == Salida CSV y formato de archivo == */
 function exportarCsvSecciones(array $secciones, string $nombreArchivo): void {
+    // Emite encabezados de descarga directa para que navegador trate la respuesta como archivo.
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="' . $nombreArchivo . '"');
     header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
     header('Pragma: no-cache');
 
+    // Canal de escritura en streaming (evita construir todo el CSV en memoria).
     $salida = fopen('php://output', 'w');
     if ($salida === false) {
-        jsonError('No se pudo abrir la salida de exportacion.', 500);
+        jsonError('No se pudo abrir la salida de exportación.', 500);
     }
 
+    // BOM UTF-8 para compatibilidad con Excel en Windows.
     fwrite($salida, "\xEF\xBB\xBF");
     // Fuerza a Excel a interpretar el separador correcto del CSV.
     fwrite($salida, "sep=;\r\n");
 
     $primeraSeccion = true;
     foreach ($secciones as $seccion) {
+        // Cada sección define título, cabeceras y filas de datos.
         $titulo = (string)($seccion['titulo'] ?? '');
         $headers = is_array($seccion['headers'] ?? null) ? $seccion['headers'] : [];
         $rows = is_array($seccion['rows'] ?? null) ? $seccion['rows'] : [];
 
+        // Calcula ancho máximo para mantener filas homogéneas (similar: rellenarFilaCsv).
         $ancho = count($headers);
         foreach ($rows as $row) {
             if (is_array($row)) {
@@ -108,6 +113,7 @@ function normalizarCeldaCsv($valor) {
 /* Convierte cualquier entrada a texto limpio.
     Evita variaciones de formato al construir filtros y títulos. */
 function normalizarTexto($valor): string {
+    // Helper base de texto (similares: normalizarCeldaCsv, normalizarListaValores).
     if (is_array($valor)) {
         $valor = implode(',', array_map(static fn($item): string => trim((string)$item), $valor));
     }
@@ -117,6 +123,7 @@ function normalizarTexto($valor): string {
 /* Convierte entrada simple/CSV/array a lista depurada.
     Se usa para filtros IN sin elementos vacíos ni ruido. */
 function normalizarListaValores($valor): array {
+    // Convierte cualquier forma de entrada en una lista de strings limpios.
     if (is_array($valor)) {
         $items = $valor;
     } else {
@@ -133,6 +140,7 @@ function normalizarListaValores($valor): array {
 /* Normaliza códigos desde campos codigo/codigos.
     Unifica contrato para exportación antigua y modal actual. */
 function normalizarListaCodigosExportacion(array $filtros): array {
+    // Prioriza lista explícita de codigos; si no existe, usa campo codigo como fallback.
     $codigos = normalizarListaValores($filtros['codigos'] ?? []);
     if (!empty($codigos)) {
         return $codigos;
@@ -161,16 +169,17 @@ function formatearDecimalCsv($valor): string {
     Evita consultas ambiguas y errores de interpretación SQL. */
 function validarFechaRequerida(string $fecha, string $nombreCampo): void {
     if ($fecha === '') {
-        jsonError("Falta el parametro: {$nombreCampo}");
+        jsonError("Falta el parámetro: {$nombreCampo}");
     }
     if (!validarFecha($fecha)) {
-        jsonError('Formato de fecha invalido. Usa YYYY-MM-DD.');
+        jsonError('Formato de fecha inválido. Usa YYYY-MM-DD.');
     }
 }
 
 /* Obtiene filtros de una sección específica del payload.
     Permite exportar solo bloques solicitados por el usuario. */
 function obtenerSeccion(array $payload, string $clave): array {
+    // Busca la sección solicitada dentro del contrato unificado de exportación.
     $secciones = $payload['secciones'] ?? [];
     if (!is_array($secciones)) {
         return [];
@@ -191,6 +200,7 @@ function obtenerSeccion(array $payload, string $clave): array {
 /* Añade condición exacta campo = valor cuando existe dato.
     Reduce duplicación al componer WHERE dinámicos. */
 function agregarCondicionIgual(array &$params, array $filtros, string $campoFiltro, string $campoSql, string $nombreParametro): string {
+    // Helper de cláusula exacta (similares: agregarCondicionLista, construirFiltroBase).
     $valor = normalizarTexto($filtros[$campoFiltro] ?? '');
     if ($valor === '') {
         return '';
@@ -203,6 +213,7 @@ function agregarCondicionIgual(array &$params, array $filtros, string $campoFilt
 /* Añade condición IN con parámetros enlazados.
     Protege contra inyección y soporta múltiples filtros. */
 function agregarCondicionLista(array &$params, array $filtros, string $campoFiltro, string $campoSql, string $prefijoParametro): string {
+    // Helper IN parametrizado para listas dinámicas.
     $valores = normalizarListaValores($filtros[$campoFiltro] ?? []);
     if (empty($valores)) {
         return '';
@@ -221,6 +232,7 @@ function agregarCondicionLista(array &$params, array $filtros, string $campoFilt
 /* == Construcción de filtros SQL ==
    Arma la base común de filtros para que todas las consultas partan igual. */
 function construirFiltroBase(array $filtros, array &$params): string {
+    // Helper principal de WHERE compartido (similares: tmConstruirFiltrosTmDesdeRequest en includes/helpers.php).
     $fechaIni = normalizarTexto($filtros['fechaIni'] ?? '');
     $fechaFin = normalizarTexto($filtros['fechaFin'] ?? '');
 
@@ -242,6 +254,7 @@ function construirFiltroBase(array $filtros, array &$params): string {
 /* Consulta ranking ponderado de horas y eventos.
     Sirve para priorizar equipos en decisiones operativas. */
 function consultarPonderacion(PDO $pdo, array $filtros): array {
+    // Consulta de ranking + transformación (similar: aplicarPonderacion en includes/stats.php).
     $pesoHoras = (float)($filtros['pesoHoras'] ?? 0.5);
     $pesoEventos = (float)($filtros['pesoEventos'] ?? 0.5);
 
@@ -284,6 +297,7 @@ function consultarPonderacion(PDO $pdo, array $filtros): array {
 /* Consulta top de códigos TM por impacto.
     Resume severidad para monitoreo y acciones preventivas. */
 function consultarRiesgo(PDO $pdo, array $filtros): array {
+    // Consulta de severidad por código TM (similar conceptual: api/riesgo.php para vista online).
     $params = [];
     $sql = "
         SELECT Planta, Equipo, Codigo, Descripcion,
@@ -331,6 +345,7 @@ function consultarRiesgo(PDO $pdo, array $filtros): array {
 /* Construye bins de histograma para downtime/uptime.
     Estandariza salida estadística para CSV y reportes. */
 function consultarSerieHistograma(PDO $pdo, array $filtros, string $tipo, string $columnaValor): array {
+    // Pipeline histograma: extrae serie -> calcula bins -> adapta a layout CSV.
     $params = [];
     $sql = 'SELECT ' . $columnaValor . ' AS Valor FROM tm_uptime';
     $sql .= construirFiltroBase($filtros, $params);
@@ -386,9 +401,10 @@ function consultarSerieHistograma(PDO $pdo, array $filtros, string $tipo, string
 /* Ensambla sección estadística consolidada.
     Combina downtime y uptime según tipo solicitado. */
 function consultarEstadisticas(PDO $pdo, array $filtros): array {
+    // Orquestador estadístico (similares: consultarSerieHistograma y consultarEstadisticasPorCodigo).
    $tipoEstadistica = strtolower(normalizarTexto($filtros['tipoEstadistica'] ?? 'ambos'));
    if (!in_array($tipoEstadistica, ['ambos', 'downtime', 'uptime'])){
-    jsonError('Tipo de estadistica invalido. Usa Downtime, uptime o ambos (valor por defecto).');
+    jsonError('Tipo de estadística inválido. Usa Downtime, uptime o ambos (valor por defecto).');
    }
 
    $plantaLabel = normalizarTexto($filtros['planta'] ?? '') ?: 'Todas';
@@ -404,8 +420,8 @@ function consultarEstadisticas(PDO $pdo, array $filtros): array {
    }
 
    return [
-    'titulo' => 'Estadisticas de TM' . ($codigo ? " - Codigo: $codigo" : ''),
-    'headers' => ['Planta', 'Equipo', 'CodigoTM', 'Tipo', 'Inicio', 'Fin', 'Frecuencia', 'Densidad', 'DensidadAcumulada'],
+    'titulo' => 'Estadísticas de TM' . ($codigo ? " - Código: $codigo" : ''),
+    'headers' => ['Planta', 'Equipo', 'Código TM', 'Tipo', 'Inicio', 'Fin', 'Frecuencia', 'Densidad', 'Densidad acumulada'],
     'rows' => array_map(static function (array $row) use ($plantaLabel, $equipoLabel, $codigo): array {
         return [
             $plantaLabel,
@@ -426,6 +442,7 @@ function consultarEstadisticas(PDO $pdo, array $filtros): array {
 /* Reutiliza la consulta estadística forzando un código.
     Permite exportación separada cuando se eligen múltiples TM. */
 function consultarEstadisticasPorCodigo(PDO $pdo, array $filtros, string $codigo): array {
+    // Wrapper especializado para iterar múltiples códigos sin duplicar lógica base.
     $filtrosCodigo = $filtros;
     $filtrosCodigo['codigo'] = $codigo;
     $filtrosCodigo['codigos'] = [];
@@ -439,6 +456,7 @@ function consultarEstadisticasPorCodigo(PDO $pdo, array $filtros, string $codigo
 /* Construye payload fallback para flujo legacy drilldown.
     Mantiene compatibilidad con integraciones aún no migradas. */
 function construirPayloadLegado(): array {
+    // Compatibilidad backward: transforma querystring antigua al contrato moderno de secciones.
     $codigo = normalizarTexto($_GET['codigo'] ?? '');
     $descripcion = normalizarTexto($_GET['descripcion'] ?? '');
     $tipoEstadistica = normalizarTexto($_GET['tipoEstadistica'] ?? 'ambos');
@@ -487,17 +505,20 @@ function construirPayloadLegado(): array {
 /* Ejecuta exportación unificada con validación CSRF.
     Genera secciones solicitadas y devuelve descarga CSV final. */
 try {
-    tmValidarPostConCsrf();
+    // Seguridad de entrada: solo POST con CSRF válido.
+    tmValidarAccesoApi();
     $payloadJson = normalizarTexto(getParam('payload', ''));
     if ($payloadJson !== '') {
+        // Flujo principal: payload serializado desde modal de exportación.
         $payload = json_decode($payloadJson, true);
         if (!is_array($payload)) {
-            jsonError('No se pudo interpretar el payload de exportacion.');
+            jsonError('No se pudo interpretar el payload de exportación.');
         }
     } else {
+        // Fallback legacy: solo se permite para vista drilldown histórica.
         $vista = normalizarTexto(getParam('vista', ''));
         if ($vista !== 'drilldown') {
-            jsonError('Falta el payload de exportacion.');
+            jsonError('Falta el payload de exportación.');
         }
         $payload = construirPayloadLegado();
     }
@@ -516,6 +537,7 @@ try {
         $secciones[] = consultarRiesgo($pdo, $filtrosRiesgo);
     }
     if (!empty($filtrosEstadisticas)) {
+        // Si vienen varios códigos, exporta una sección por código para lectura separada.
         $codigosEstadisticas = normalizarListaCodigosExportacion($filtrosEstadisticas);
         if (!empty($codigosEstadisticas)) {
             foreach ($codigosEstadisticas as $codigoEstadistica) {
@@ -527,7 +549,7 @@ try {
     }
 
     if (empty($secciones)) {
-        jsonError('No hay secciones validas para exportar.');
+        jsonError('No hay secciones válidas para exportar.');
     }
 
     $nombreBase = 'export_drilldown_' . date('Ymd_His');

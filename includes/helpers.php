@@ -1,8 +1,11 @@
 <?php
+require_once __DIR__ . '/env.php';
+tmCargarEntorno(dirname(__DIR__) . '/.env');
 
 /* == Respuestas HTTP y parámetros ==
    Centraliza respuestas, lectura de inputs y validación de fechas. */
 function jsonResponse($data, int $status = 200): void {
+    // Helper base de salida HTTP (similares: jsonError como envoltorio de error).
     http_response_code($status);
     header('Content-Type: application/json; charset=utf8');
     echo json_encode($data, JSON_UNESCAPED_UNICODE);
@@ -15,6 +18,7 @@ function jsonError(string $message, int $status = 400): void {
 }
 
 function getParam(string $name, $default = null) {
+    // Helper de entrada simple (similares: requireParams y obtenerRangoFechasRequerido).
     // Lee un parámetro desde GET o POST sin repetir lógica.
     return $_GET[$name] ?? $_POST[$name] ?? $default;
 }
@@ -31,7 +35,7 @@ function requireParams(array $nombres): array {
     foreach ($nombres as $n) {
         $v = getParam($n);
         if ($v === null || $v === '') {
-            jsonError("Falta el parametro: $n");
+            jsonError("Falta el parámetro: $n");
         }
         $valores[$n] = $v;
     }
@@ -39,10 +43,11 @@ function requireParams(array $nombres): array {
 }
 
 function obtenerRangoFechasRequerido(): array {
+    // Helper principal de rango (similares: agregarFiltroFecha para aplicar el rango en SQL).
     $params = requireParams(['fechaIni', 'fechaFin']);
 
     if (!validarFecha($params['fechaIni']) || !validarFecha($params['fechaFin'])) {
-        jsonError('Formato de fecha invalido. Usa YYYY-MM-DD');
+        jsonError('Formato de fecha inválido. Usa YYYY-MM-DD');
     }
 
     return [$params['fechaIni'], $params['fechaFin']];
@@ -81,7 +86,7 @@ function tmObtenerCsrfToken(): string {
     Corta la ejecución con 403/405 para bloquear CSRF en endpoints sensibles. */
 function tmValidarPostConCsrf(string $campo = 'csrf_token'): void {
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
-        jsonError('Metodo no permitido. Usa POST.', 405);
+        jsonError('Método no permitido. Usa POST.', 405);
     }
 
     tmIniciarSesion();
@@ -89,7 +94,7 @@ function tmValidarPostConCsrf(string $campo = 'csrf_token'): void {
     $tokenRequest = isset($_POST[$campo]) ? trim((string)$_POST[$campo]) : '';
 
     if (!is_string($tokenSesion) || $tokenSesion === '' || $tokenRequest === '' || !hash_equals($tokenSesion, $tokenRequest)) {
-        jsonError('Token CSRF invalido o ausente.', 403);
+        jsonError('Token CSRF inválido o ausente.', 403);
     }
 }
 
@@ -118,6 +123,7 @@ function tmRestringirSoloDesarrollo(string $mensaje = 'Endpoint disponible solo 
 /* Normaliza texto escalar o lista a string limpio.
     Unifica entradas para filtros y reduce diferencias de formato. */
 function tmNormalizarTexto($valor): string {
+    // Helper principal de saneado textual (similares: tmNormalizarLista, tmLimpiarCodigo).
     if (is_array($valor)) {
         $valor = implode(',', array_map(static fn($item): string => trim((string)$item), $valor));
     }
@@ -127,6 +133,7 @@ function tmNormalizarTexto($valor): string {
 /* Convierte entrada CSV/array a lista depurada.
     Permite construir filtros IN sin valores vacíos o ruido. */
 function tmNormalizarLista($valor): array {
+    // Normaliza CSV/array reutilizando tmNormalizarTexto en cada elemento.
     if (is_array($valor)) {
         $items = $valor;
     } else {
@@ -143,6 +150,7 @@ function tmNormalizarLista($valor): array {
 /* Limpia el código TM removiendo sufijo descriptivo "|...".
     Asegura comparación correcta contra la columna Codigo. */
 function tmLimpiarCodigo($codigo): string {
+    // Extrae solo el código base cuando llega como "CODIGO|Descripcion".
     $codigoLimpio = tmNormalizarTexto($codigo);
     $posSeparador = strpos($codigoLimpio, '|');
     if ($posSeparador !== false) {
@@ -154,12 +162,16 @@ function tmLimpiarCodigo($codigo): string {
 /* Construye WHERE y parámetros PDO desde request estándar.
     Permite omitir filtro de código para comparativas globales. */
 function tmConstruirFiltrosTmDesdeRequest(array $columnas = [], bool $incluirCodigo = true): array {
+    // Helper principal de SQL dinámico (similares: agregarFiltroFecha y tmNormalizarLista).
+    // Devuelve where + params para preparar consultas sin concatenar valores crudos.
     [$fechaIni, $fechaFin] = obtenerRangoFechasRequerido();
 
     $campoFecha = $columnas['fecha'] ?? 'Fecha';
     $campoPlanta = $columnas['planta'] ?? 'Planta';
+    $campoMini = $columnas['mini'] ?? 'Mini';
     $campoEquipo = $columnas['equipo'] ?? 'Equipo';
     $campoProgramado = $columnas['programado'] ?? 'Programado';
+    $campoAsignacion = $columnas['asignacion'] ?? 'Asignacion';
     $campoCodigo = $columnas['codigo'] ?? 'Codigo';
 
     $condiciones = [];
@@ -169,13 +181,20 @@ function tmConstruirFiltrosTmDesdeRequest(array $columnas = [], bool $incluirCod
     $params[':fechaFin'] = $fechaFin;
 
     $planta = tmNormalizarTexto(getParam('planta', ''));
+    $mini = tmNormalizarTexto(getParam('mini', ''));
     $equipo = tmNormalizarTexto(getParam('equipo', ''));
     $programado = tmNormalizarTexto(getParam('programado', ''));
+    $asignacion = tmNormalizarTexto(getParam('asignacion', ''));
     $codigo = tmNormalizarTexto(getParam('codigo', ''));
 
     if ($planta !== '') {
         $condiciones[] = $campoPlanta . ' = :planta';
         $params[':planta'] = $planta;
+    }
+
+    if ($mini !== '') {
+        $condiciones[] = $campoMini . ' = :mini';
+        $params[':mini'] = $mini;
     }
 
     if ($equipo !== '') {
@@ -186,6 +205,11 @@ function tmConstruirFiltrosTmDesdeRequest(array $columnas = [], bool $incluirCod
     if ($programado !== '') {
         $condiciones[] = $campoProgramado . ' = :programado';
         $params[':programado'] = $programado;
+    }
+
+    if ($asignacion !== '') {
+        $condiciones[] = $campoAsignacion . ' = :asignacion';
+        $params[':asignacion'] = $asignacion;
     }
 
     if ($incluirCodigo && $codigo !== '') {
@@ -230,4 +254,109 @@ function obtenerOpcionesProgramado(): string {
     // Filtro fijo: sus opciones no dependen de la base de datos.
     return '<option value="">Todos</option><option value="Programado">Programado</option><option value="No Programado">No Programado</option>';
 }
-?>
+
+/* Obtiene API key desde X-API-Key o Authorization Bearer.
+   Permite integración backend-backend con portal principal. */
+function tmObtenerApiKeyRequest(): string {
+    $apiKey = trim((string)($_SERVER['HTTP_X_API_KEY'] ?? ''));
+    if ($apiKey !== '') {
+        return $apiKey;
+    }
+
+    $auth = trim((string)($_SERVER['HTTP_AUTHORIZATION'] ?? ''));
+    if ($auth !== '' && stripos($auth, 'Bearer ') === 0) {
+        return trim(substr($auth, 7));
+    }
+
+    return '';
+}
+
+/* Carga llaves válidas desde variables de entorno.
+   Soporta rotación: llave actual + llave anterior. */
+function tmObtenerApiKeysValidas(): array {
+    $raw = trim((string)getenv('TM_INTEGRATION_API_KEYS'));
+    if ($raw === '') {
+        $single = trim((string)getenv('TM_INTEGRATION_API_KEY'));
+        return $single !== '' ? [$single] : [];
+    }
+
+    $partes = array_map(
+        static fn(string $v): string => trim($v),
+        explode(',', $raw)
+    );
+
+    return array_values(array_filter($partes, static fn(string $v): bool => $v !== ''));
+}
+
+/* Compara API key de request contra lista válida con hash_equals.
+   Evita comparaciones inseguras y timing leaks triviales. */
+function tmValidarApiKeyRequest(): bool {
+    $apiKeyRequest = tmObtenerApiKeyRequest();
+    if ($apiKeyRequest === '') {
+        return false;
+    }
+
+    $validas = tmObtenerApiKeysValidas();
+    if (empty($validas)) {
+        return false;
+    }
+
+    foreach ($validas as $apiKeyValida) {
+        if (hash_equals($apiKeyValida, $apiKeyRequest)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/* Verifica si request GET viene desde el mismo origen del dashboard.
+   Mantiene compatibilidad del frontend actual sin exponer API key en JS. */
+function tmEsMismoOrigenNavegador(): bool {
+    $hostActual = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
+    if ($hostActual === '') {
+        return false;
+    }
+
+    $origin = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
+    $referer = trim((string)($_SERVER['HTTP_REFERER'] ?? ''));
+    $url = $origin !== '' ? $origin : $referer;
+
+    if ($url === '') {
+        return false;
+    }
+
+    $hostOrigen = strtolower((string)(parse_url($url, PHP_URL_HOST) ?? ''));
+    $puertoOrigen = (string)(parse_url($url, PHP_URL_PORT) ?? '');
+    $hostNormalizado = $hostOrigen;
+
+    if ($puertoOrigen !== '') {
+        $hostNormalizado .= ':' . $puertoOrigen;
+    }
+
+    return $hostNormalizado !== '' && $hostNormalizado === $hostActual;
+}
+
+/* Política unificada de acceso:
+   1) API key válida => acceso
+   2) POST interno => CSRF
+   3) GET mismo origen => acceso
+   4) resto => 401 */
+function tmValidarAccesoApi(): void {
+    if (tmValidarApiKeyRequest()) {
+        return;
+    }
+
+    $metodo = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+
+    if ($metodo === 'POST') {
+        tmValidarPostConCsrf();
+        return;
+    }
+
+    if ($metodo === 'GET' && tmEsMismoOrigenNavegador()) {
+        return;
+    }
+
+    jsonError('No autorizado. Proporciona API key válida.', 401);
+}

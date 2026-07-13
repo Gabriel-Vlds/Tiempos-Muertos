@@ -3,10 +3,13 @@ require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
 require __DIR__ . '/../includes/stats.php';
 
+tmValidarAccesoApi();
+
 /* Endpoint de histograma de downtime.
    Retorna bins estadísticos para modal y exportación. */
 try {
 	$pdo = getDB();
+	// Filtro común (similares: estadisticas_uptime.php, riesgo.php, tendencia.php).
 	// Aplica constructor común para no duplicar reglas de filtrado.
 	$filtros = tmConstruirFiltrosTmDesdeRequest();
 
@@ -23,6 +26,7 @@ try {
 
 	$valores = array_map(fn($row) => (float)$row['Downtime'], $stmt->fetchAll(PDO::FETCH_ASSOC));
 
+	// Helper analítico compartido (similar: aplicarPonderacion para ponderación).
 	// Delega cálculo de bins/densidades en módulo estadístico compartido.
 	$histograma = calcularHistograma($valores);
 	jsonResponse($histograma);

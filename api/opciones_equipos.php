@@ -2,37 +2,52 @@
 require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/helpers.php';
 
+tmValidarAccesoApi();
+
 /* Endpoint de opciones de equipos.
    Devuelve lista única para poblar selects dependientes en UI. */
 try {
     $pdo = getDB();
 
+    // Patrón de filtros opcionales (similares: opciones_codigos.php, opciones_minis.php, opciones_asignaciones.php).
     // Construye filtros opcionales para limitar el catálogo de equipos.
     $condiciones = [];
     $valores = [];
 
     $planta = trim((string)(getParam('planta', '')));
+    $mini = trim((string)(getParam('mini', '')));
     $fechaIni = trim((string)(getParam('fechaIni', '')));
     $fechaFin = trim((string)(getParam('fechaFin', '')));
     $programado = trim((string)(getParam('programado', '')));
+    $asignacion = trim((string)(getParam('asignacion', '')));
 
     if ($planta !== '') {
         $condiciones[] = 'Planta = :planta';
         $valores[':planta'] = $planta;
     }
+    if ($mini !== '') {
+        $condiciones[] = 'Mini = :mini';
+        $valores[':mini'] = $mini;
+    }
     if ($programado !== '') {
         $condiciones[] = 'Programado = :programado';
         $valores[':programado'] = $programado;
     }
+    if ($asignacion !== '') {
+        $condiciones[] = 'Asignacion = :asignacion';
+        $valores[':asignacion'] = $asignacion;
+    }
     if ($fechaIni !== '' && $fechaFin !== '' && validarFecha($fechaIni) && validarFecha($fechaFin)) {
-        $condiciones[] = 'Fecha BETWEEN :fechaIni AND :fechaFin';
+        // Compatibilidad estricto: evita errores por filas con Fecha no normalizada.
+        // STR_TO_DATE devuelve NULL para valores inválidos y los excluye del rango.
+        $condiciones[] = "STR_TO_DATE(CAST(Fecha AS CHAR), '%Y-%m-%d') BETWEEN :fechaIni AND :fechaFin";
         $valores[':fechaIni'] = $fechaIni;
         $valores[':fechaFin'] = $fechaFin;
     }
 
     $where = count($condiciones) ? ('WHERE ' . implode(' AND ', $condiciones)) : '';
 
-    // Usa DISTINCT para evitar duplicados por registros históricos.
+    // DISTINCT evita equipos repetidos en el dropdown.
     $sql = "SELECT DISTINCT Equipo FROM tm_uptime $where ORDER BY Equipo";
     $stmt = $pdo->prepare($sql);
     $stmt->execute($valores);

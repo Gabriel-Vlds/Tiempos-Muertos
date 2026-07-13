@@ -16,8 +16,12 @@ $pdo = getDB();
         <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231f2937'/%3E%3Ctext x='50%25' y='56%25' text-anchor='middle' font-size='34' fill='white' font-family='Arial, sans-serif'%3ETM%3C/text%3E%3C/svg%3E">
         <link rel="stylesheet" href="assets/css/styles.css?v=<?php echo filemtime(__DIR__ . '/assets/css/styles.css'); ?>">
 
-        <script src="assets/vendor/chartjs/chart.umd.min.js"></script>
         <script src="assets/vendor/alpine-persist/cdn.min.js"></script>
+        <script src="assets/vendor/amcharts5/index.js"></script>
+        <script src="assets/vendor/amcharts5/themes/Animated.js"></script>
+        <script src="assets/vendor/amcharts5/xy.js"></script>
+        <script src="assets/vendor/amcharts5/percent.js"></script>
+        <script src="assets/vendor/amcharts5/plugins/exporting.js"></script>
         <script>
             window.TM_CSRF_TOKEN = '<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>';
         </script>
@@ -34,12 +38,17 @@ $pdo = getDB();
                         <p class="dashboard-subtitle">Selecciona una gráfica y luego ajusta los filtros del panel derecho para regenerarla.</p>
                     </div>
                     <div class="botones-dashboard">
+                        <button class="boton-secundario boton-nav-vista" x-show="vistaActiva" :disabled="paso <= 1" @click="irPaso(Math.max(1, paso - 1))" aria-label="Vista anterior" title="Vista anterior">
+                            <img class="boton-icono-archivo boton-icono-archivo--anterior" src="assets/imagenes/next-svgrepo-com.svg" alt="" aria-hidden="true">
+                        </button>
                         <button class="boton-secundario boton-home" x-show="vistaActiva" @click="volverAlMenu()" aria-label="Volver al menú" title="Volver al menú">
                             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
                                 <path d="M3 10.5L12 3l9 7.5v9a1 1 0 0 1-1 1h-5.5a.5.5 0 0 1-.5-.5V15a2 2 0 1 0-4 0v5.5a.5.5 0 0 1-.5.5H4a1 1 0 0 1-1-1v-9z" fill="currentColor"></path>
                             </svg>
                         </button>
-                        <button id="boton-exportar" @click="abrirModalExportar()">Exportar CSV</button>
+                        <button class="boton-secundario boton-nav-vista" x-show="vistaActiva" :disabled="paso >= 4" @click="irPaso(Math.min(4, paso + 1))" aria-label="Vista siguiente" title="Vista siguiente">
+                            <img class="boton-icono-archivo" src="assets/imagenes/next-svgrepo-com.svg" alt="" aria-hidden="true">
+                        </button>
                     </div>
                 </header>
 
@@ -95,18 +104,20 @@ $pdo = getDB();
 
                     <div class="modal-estadisticas__contenido">
                         <div class="modal-estadisticas__encabezado">
-                            <h3 x-text="modalEstadisticas.tipo === 'uptime' ? 'Estadisticas-Uptime hasta reincidencia de codigo TM' : 'Estadisticas-Distribucion por clases'"></h3>
+                            <h3 x-text="modalEstadisticas.tipo === 'uptime' ? 'Estadísticas-Uptime hasta reincidencia de código TM' : 'Estadísticas-Distribución por clases'"></h3>
                             <button type="button" class="modal-estadisticas__cerrar" @click="cerrarModalEstadisticas()">x</button>
                         </div>
 
                         <div class="modal-estadisticas__body">
                             <div class="seccion-grafica__encabezado seccion-grafica__encabezado--modal">
-                                <h2 x-text="tituloGraficaVisible('estadisticas', modalEstadisticas.tipo === 'uptime' ? 'Estadisticas-Uptime hasta reincidencia de codigo TM' : 'Estadisticas-Distribucion por clases')"></h2>
-                                <button type="button" id="descargar-estadisticas-modal" class="boton-descarga-modal">Descargar gráfica</button>
+                                <h2 x-text="tituloGraficaVisible('estadisticas', modalEstadisticas.tipo === 'uptime' ? 'Estadísticas-Uptime hasta reincidencia de código TM' : 'Estadísticas-Distribución por clases')"></h2>
+                                <button type="button" id="descargar-estadisticas-modal" class="boton-descarga-modal" aria-label="Descargar gráfica" title="Descargar gráfica">
+                                    <img class="boton-icono-archivo" src="assets/imagenes/download-svgrepo-com.svg" alt="" aria-hidden="true">
+                                </button>
                             </div>
 
                             <div class="modal-estadisticas__grafica">
-                                <canvas id="chart-hist-estadisticas-modal"></canvas>
+                                <div id="chart-hist-estadisticas-modal" class="grafica-amcharts"></div>
                             </div>
 
                             <div class="tabla-estadisticas"
@@ -157,43 +168,157 @@ $pdo = getDB();
                 <section class="seccion-grafica" x-show="vistaActiva === 'ponderacion'" x-cloak>
                     <div class="seccion-grafica__encabezado">
                         <h2 x-text="tituloGraficaVisible('ponderacion', 'Ponderación')"></h2>
-                        <button type="button" id="descargar-ponderacion" class="boton-secundario boton-descarga">Descargar gráfica</button>
+                        <div class="seccion-grafica__acciones">
+                            <button type="button" class="boton-exportar-csv" @click="abrirModalExportar()" aria-label="Exportar CSV" title="Exportar CSV">
+                                <img class="boton-icono-archivo" src="assets/imagenes/archivo-excel.svg" alt="" aria-hidden="true">
+                            </button>
+                            <button type="button" class="boton-exportar-reporte" @click="abrirModalExportarReporte()" aria-label="Exportar reporte PDF" title="Exportar reporte PDF">
+                                <img class="boton-icono-archivo" src="assets/imagenes/file-pdf-1754-svgrepo-com.svg" alt="" aria-hidden="true">
+                            </button>
+                                    <button type="button" id="descargar-ponderacion" class="boton-secundario boton-descarga" aria-label="Descargar gráfica" title="Descargar gráfica">
+                                        <img class="boton-icono-archivo" src="assets/imagenes/download-svgrepo-com.svg" alt="" aria-hidden="true">
+                                    </button>
+                        </div>
                     </div>
-                    <canvas id="chart-ponderacion"></canvas>
+                    <div id="chart-ponderacion" class="grafica-amcharts"></div>
                 </section>
 
-                <section class="seccion-grafica" x-show="vistaActiva === 'riesgo'" x-cloak>
+                <section class="seccion-grafica seccion-grafica--riesgo" x-show="vistaActiva === 'riesgo'" x-cloak>
                     <div class="seccion-grafica__encabezado">
                         <h2 x-text="tituloGraficaVisible('riesgo', 'Riesgo', { incluirTm: false })"></h2>
-                        <button type="button" id="descargar-riesgo" class="boton-secundario boton-descarga">Descargar gráfica</button>
+                        <div class="seccion-grafica__acciones">
+                            <button type="button" class="boton-exportar-csv" @click="abrirModalExportar()" aria-label="Exportar CSV" title="Exportar CSV">
+                                <img class="boton-icono-archivo" src="assets/imagenes/archivo-excel.svg" alt="" aria-hidden="true">
+                            </button>
+                            <button type="button" class="boton-exportar-reporte" @click="abrirModalExportarReporte()" aria-label="Exportar reporte PDF" title="Exportar reporte PDF">
+                                <img class="boton-icono-archivo" src="assets/imagenes/file-pdf-1754-svgrepo-com.svg" alt="" aria-hidden="true">
+                            </button>
+                                    <button type="button" id="descargar-riesgo" class="boton-secundario boton-descarga" aria-label="Descargar gráfica" title="Descargar gráfica">
+                                        <img class="boton-icono-archivo" src="assets/imagenes/download-svgrepo-com.svg" alt="" aria-hidden="true">
+                                    </button>
+                        </div>
                     </div>
-                    <canvas id="chart-riesgo"></canvas>
+                    <div id="chart-riesgo" class="grafica-amcharts"></div>
+
+                    <div class="tabla-estadisticas tabla-indice-riesgo"
+                        x-show="construirFilasIndiceRiesgoVista().length > 0">
+                        <h3>Índice de códigos TM</h3>
+                        <div class="tabla-indice-riesgo__controles">
+                            <input
+                                type="search"
+                                class="tabla-indice-riesgo__buscador"
+                                x-model="riesgoTablaBusqueda"
+                                @input="onBuscarIndiceRiesgoVista()"
+                                placeholder="Buscar código TM"
+                                aria-label="Buscar código TM">
+                            <div class="tabla-indice-riesgo__paginacion">
+                                <span x-text="`Página ${riesgoTablaPaginaActual} de ${totalPaginasIndiceRiesgoVista()}`"></span>
+                                <button
+                                    type="button"
+                                    class="boton-secundario tabla-indice-riesgo__boton-icono tabla-indice-riesgo__boton-icono--prev"
+                                    @click="retrocederPaginaIndiceRiesgoVista()"
+                                    :disabled="riesgoTablaPaginaActual <= 1"
+                                    aria-label="Página anterior"
+                                    title="Página anterior">
+                                    <img src="assets/imagenes/next-svgrepo-com.svg" alt="" aria-hidden="true">
+                                </button>
+                                <button
+                                    type="button"
+                                    class="boton-secundario tabla-indice-riesgo__boton-icono"
+                                    @click="avanzarPaginaIndiceRiesgoVista()"
+                                    :disabled="riesgoTablaPaginaActual >= totalPaginasIndiceRiesgoVista()"
+                                    aria-label="Página siguiente"
+                                    title="Página siguiente">
+                                    <img src="assets/imagenes/next-svgrepo-com.svg" alt="" aria-hidden="true">
+                                </button>
+                            </div>
+                        </div>
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>Código</th>
+                                    <th>Descripción</th>
+                                    <th>Eventos</th>
+                                    <th>Horas</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <template x-for="fila in construirFilasIndiceRiesgoVistaPaginadas()" :key="`${fila.indice}-${fila.codigo}`">
+                                    <tr
+                                        class="tabla-indice-riesgo__fila"
+                                        role="button"
+                                        tabindex="0"
+                                        @click="seleccionarCodigoTablaRiesgo(fila.codigo)"
+                                        @keydown.enter.prevent="seleccionarCodigoTablaRiesgo(fila.codigo)"
+                                        @keydown.space.prevent="seleccionarCodigoTablaRiesgo(fila.codigo)"
+                                        :class="{ 'tabla-indice-riesgo__fila--activa': esCodigoRiesgoResaltado(fila.codigo) }">
+                                        <td x-text="fila.indice"></td>
+                                        <td x-text="fila.codigo"></td>
+                                        <td x-text="fila.descripcion || '-' "></td>
+                                        <td x-text="fila.totalEventos"></td>
+                                        <td x-text="Number(fila.totalHoras || 0).toFixed(2)"></td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                        <p class="tabla-estadisticas__vacia" x-show="construirFilasIndiceRiesgoVistaFiltradas().length === 0">
+                            No hay códigos que coincidan con la búsqueda.
+                        </p>
+                    </div>
                 </section>
 
                 <section class="seccion-grafica" x-show="vistaActiva === 'tendencia'" x-cloak>
                     <div class="seccion-grafica__encabezado">
                         <h2 x-text="tituloGraficaVisible('tendencia', 'Tendencia')"></h2>
-                        <button type="button" id="descargar-tendencia" class="boton-secundario boton-descarga">Descargar gráfica</button>
-                    </div>
-                    <canvas id="chart-tendencia"></canvas>
-
-                    <div class="tendencia-periodos">
-                        <div class="botones-periodo">
-                            <button type="button" :class="{ 'is-active': periodoTendencia === 'mes' }" @click="cambiarPeriodoTendencia('mes')">Mes</button>
-                            <button type="button" :class="{ 'is-active': periodoTendencia === 'semana' }" @click="cambiarPeriodoTendencia('semana')">Semana</button>
-                            <button type="button" :class="{ 'is-active': periodoTendencia === 'dia' }" @click="cambiarPeriodoTendencia('dia')">Día</button>
+                        <div class="seccion-grafica__acciones">
+                            <button type="button" class="boton-exportar-csv" @click="abrirModalExportar()" aria-label="Exportar CSV" title="Exportar CSV">
+                                <img class="boton-icono-archivo" src="assets/imagenes/archivo-excel.svg" alt="" aria-hidden="true">
+                            </button>
+                            <button type="button" class="boton-exportar-reporte" @click="abrirModalExportarReporte()" aria-label="Exportar reporte PDF" title="Exportar reporte PDF">
+                                <img class="boton-icono-archivo" src="assets/imagenes/file-pdf-1754-svgrepo-com.svg" alt="" aria-hidden="true">
+                            </button>
                         </div>
                     </div>
-                    <div class="seccion-grafica__encabezado seccion-grafica__encabezado--subtitulo" style="margin-top: 0.2rem;">
-                        <h2 x-text="tituloGraficaVisible('tendencia', 'Tiempo disponible')"></h2>
-                        <button type="button" id="descargar-uptime-vs-downtime" class="boton-secundario boton-descarga">Descargar gráfica</button>
+
+                    <div class="tendencia-atajos">
+                        <button class="grafica-card tendencia-atajo" @click="abrirModalTendencia('tendencia')">
+                            <div class="grafica-card__preview tendencia-atajo__preview tendencia-atajo__preview--linea">
+                                <span class="tendencia-atajo__icon" aria-hidden="true">↗</span>
+                            </div>
+                            <div class="grafica-card__body">
+                                <h3>Tendencia</h3>
+                                <p>Evolución por formato del TM seleccionado.</p>
+                                <small>Haz clic para abrir la gráfica de tendencia en modal.</small>
+                            </div>
+                        </button>
+
+                        <button class="grafica-card tendencia-atajo" @click="abrirModalTendencia('uptime')">
+                            <div class="grafica-card__preview tendencia-atajo__preview tendencia-atajo__preview--uptime">
+                                <span class="tendencia-atajo__icon" aria-hidden="true">↑</span>
+                            </div>
+                            <div class="grafica-card__body">
+                                <h3>Tiempo disponible</h3>
+                                <p>Comparación de uptime con TM seleccionado y otros TM.</p>
+                                <small>Haz clic para abrir la gráfica de tiempo disponible en modal.</small>
+                            </div>
+                        </button>
                     </div>
-                    <canvas id="chart-uptime"></canvas>
                 </section>
+
+                
 
                 <section class="seccion-grafica" x-show="vistaActiva === 'estadisticas'" x-cloak>
                     <div class="seccion-grafica__encabezado">
                         <h2 x-text="tituloGraficaVisible('estadisticas', 'Estadísticas')"></h2>
+                        <div class="seccion-grafica__acciones">
+                            <button type="button" class="boton-exportar-csv" @click="abrirModalExportar()" aria-label="Exportar CSV" title="Exportar CSV">
+                                <img class="boton-icono-archivo" src="assets/imagenes/archivo-excel.svg" alt="" aria-hidden="true">
+                            </button>
+                            <button type="button" class="boton-exportar-reporte" @click="abrirModalExportarReporte()" aria-label="Exportar reporte PDF" title="Exportar reporte PDF">
+                                <img class="boton-icono-archivo" src="assets/imagenes/file-pdf-1754-svgrepo-com.svg" alt="" aria-hidden="true">
+                            </button>
+                        </div>
                     </div>
 
                     <div class="estadisticas-atajos">
@@ -204,7 +329,7 @@ $pdo = getDB();
                             <div class="grafica-card__body">
                                 <h3>Downtime</h3>
                                 <p>Histograma y tabla de intervalos de downtime.</p>
-                                <small>Click para abrir una ventana que muestre las estadisticas de Downtime</small>
+                                <small>Haz clic para abrir una ventana que muestre las estadísticas de Downtime</small>
                             </div>
                         </button>
 
@@ -215,11 +340,71 @@ $pdo = getDB();
                             <div class="grafica-card__body">
                                 <h3>Uptime</h3>
                                 <p>Histograma y tabla de intervalos de uptime.</p>
-                                <small>Click par abrir una ventana que muestre las estadisticas de Uptime</small>
+                                <small>Haz clic para abrir una ventana que muestre las estadísticas de Uptime</small>
                             </div>
                         </button>
                     </div>
                 </section>
+
+                <div
+                    class="modal-tendencia"
+                    x-show="modalTendencia.abierto"
+                    x-cloak
+                    @keydown.escape.window="cerrarModalTendencia()">
+
+                    <div class="modal-tendencia__overlay" @click="cerrarModalTendencia()"></div>
+
+                    <div class="modal-tendencia__contenido">
+                        <div class="modal-tendencia__encabezado">
+                            <h3 x-text="modalTendencia.tipo === 'tendencia' ? 'Tendencia por período' : 'Tiempo disponible'"></h3>
+                            <button type="button" class="modal-tendencia__cerrar" @click="cerrarModalTendencia()">x</button>
+                        </div>
+
+                        <div class="modal-tendencia__body">
+                            <template x-if="modalTendencia.tipo === 'tendencia'">
+                                <div class="modal-tendencia__bloque">
+                                    <div class="seccion-grafica__encabezado seccion-grafica__encabezado--modal">
+                                        <h2 x-text="tituloGraficaVisible('tendencia', 'Tendencia')"></h2>
+                                        <button type="button" id="descargar-tendencia-modal" class="boton-descarga-modal" aria-label="Descargar gráfica" title="Descargar gráfica">
+                                            <img class="boton-icono-archivo" src="assets/imagenes/download-svgrepo-com.svg" alt="" aria-hidden="true">
+                                        </button>
+                                    </div>
+
+                                    <div class="modal-tendencia__grafica-stack">
+                                        <section class="modal-tendencia__subgrafica">
+                                            <div class="modal-tendencia__grafica modal-tendencia__grafica--total">
+                                                <div id="chart-tendencia-mes" class="grafica-amcharts"></div>
+                                            </div>
+                                        </section>
+                                    </div>
+
+                                </div>
+                            </template>
+
+                            <template x-if="modalTendencia.tipo === 'uptime'">
+                                <div class="modal-tendencia__bloque">
+                                    <div class="seccion-grafica__encabezado seccion-grafica__encabezado--modal">
+                                        <h2 x-text="tituloGraficaVisible('tendencia', 'Tiempo disponible')"></h2>
+                                        <button type="button" id="descargar-uptime-vs-downtime" class="boton-descarga-modal" aria-label="Descargar gráfica" title="Descargar gráfica">
+                                            <img class="boton-icono-archivo" src="assets/imagenes/download-svgrepo-com.svg" alt="" aria-hidden="true">
+                                        </button>
+                                    </div>
+
+                                    <div class="botones-periodo" role="group" aria-label="Periodo de tiempo disponible">
+                                        <button type="button" @click="cambiarPeriodoUptime('mes')" :class="{ 'is-active': periodoUptime === 'mes' }">Mes</button>
+                                        <button type="button" @click="cambiarPeriodoUptime('semana')" :class="{ 'is-active': periodoUptime === 'semana' }">Semana</button>
+                                        <button type="button" @click="cambiarPeriodoUptime('dia')" :class="{ 'is-active': periodoUptime === 'dia' }">Dia</button>
+                                    </div>
+
+                                    <div class="modal-tendencia__grafica">
+                                        <div id="chart-uptime" class="grafica-amcharts"></div>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+                </div>
+
             </main>
             <aside class="panel-filtros">
                     <h2>Filtros</h2>
@@ -249,14 +434,13 @@ $pdo = getDB();
                     <label>
                         Planta
                         <select x-model="filtros.planta" @change="onCambioPlanta()">
-                            <option value="" :disabled="vistaActiva === 'riesgo'" x-text="vistaActiva === 'riesgo' ? 'Selecciona una planta' : 'Todas'"></option>
                             <?php echo obtenerOpcionesPlantas($pdo); ?>
                         </select>
                     </label>
 
                     <label>
                         Equipo
-                        <select id="select-equipo" x-model="filtros.equipo" @change="onCambioEquipo(); cargarOpcionesCodigos()">
+                        <select id="select-equipo" x-model="filtros.equipo" @change="onCambioEquipo()">
                             <option value="" :disabled="vistaActiva === 'riesgo'" x-text="vistaActiva === 'riesgo' ? 'Selecciona un equipo' : 'Todos'"></option>
                             <template x-for="equipo in opcionesEquipos" :key="equipo">
                                 <option :value="equipo" x-text="equipo"></option>
@@ -268,6 +452,16 @@ $pdo = getDB();
                         Programado
                         <select x-model="filtros.programado" @change="onCambioProgramado()">
                             <?php echo obtenerOpcionesProgramado(); ?>
+                        </select>
+                    </label>
+
+                    <label>
+                        Asignación
+                        <select x-model="filtros.asignacion" @change="onCambioAsignacion()">
+                            <option value="">Todas</option>
+                            <template x-for="asignacion in opcionesAsignaciones" :key="asignacion">
+                                <option :value="asignacion" x-text="asignacion"></option>
+                            </template>
                         </select>
                     </label>
 
@@ -371,7 +565,6 @@ $pdo = getDB();
                             <label>
                                 Planta
                                 <select x-model="modalExportar.secciones.ponderacion.filtros.planta" @change="onCambioPlantaExportacion('ponderacion')">
-                                    <option value="">Todas</option>
                                     <?php echo obtenerOpcionesPlantas($pdo); ?>
                                 </select>
                             </label>
@@ -398,7 +591,6 @@ $pdo = getDB();
                                 <label>
                                     Planta
                                     <select x-model="modalExportar.secciones.riesgo.filtros.planta" @change="onCambioPlantaExportacion('riesgo')">
-                                        <option value="">Todas</option>
                                         <?php echo obtenerOpcionesPlantas($pdo); ?>
                                     </select>
                                 </label>
@@ -446,7 +638,6 @@ $pdo = getDB();
                                 <label>
                                     Planta
                                     <select x-model="modalExportar.secciones.estadisticas.filtros.planta" @change="onCambioPlantaExportacion('estadisticas')">
-                                        <option value="">Todas</option>
                                         <?php echo obtenerOpcionesPlantas($pdo); ?>
                                     </select>
                                 </label>
@@ -551,10 +742,6 @@ $pdo = getDB();
                                 </select>
                             </label>
                             <label>
-                                Calidad de imagen
-                                <input type="number" min="0.1" max="1" step="0.01" x-model.number="modalExportarReporte.opcionesPdf.calidadImagen">
-                            </label>
-                            <label>
                                 Formato de imagen
                                 <select x-model="modalExportarReporte.opcionesPdf.mimeImagen">
                                     <option value="image/png">PNG</option>
@@ -568,7 +755,6 @@ $pdo = getDB();
                             <label>
                                 Planta
                                 <select x-model="modalExportarReporte.secciones.ponderacion.filtros.planta" @change="onCambioPlantaExportacion('ponderacion', 'reporte')">
-                                    <option value="">Todas</option>
                                     <?php echo obtenerOpcionesPlantas($pdo); ?>
                                 </select>
                             </label>
@@ -595,7 +781,6 @@ $pdo = getDB();
                                 <label>
                                     Planta
                                     <select x-model="modalExportarReporte.secciones.riesgo.filtros.planta" @change="onCambioPlantaExportacion('riesgo', 'reporte')">
-                                        <option value="">Todas</option>
                                         <?php echo obtenerOpcionesPlantas($pdo); ?>
                                     </select>
                                 </label>
@@ -638,12 +823,57 @@ $pdo = getDB();
                         </div>
 
                         <div class="modal-exportar__grupo modal-exportar__grupo--codigos">
+                            <h4>Tendencia</h4>
+                            <div class="modal-exportar__grupo-filtros">
+                                <label>
+                                    Planta
+                                    <select x-model="modalExportarReporte.secciones.tendencia.filtros.planta" @change="onCambioPlantaExportacion('tendencia', 'reporte')">
+                                        <?php echo obtenerOpcionesPlantas($pdo); ?>
+                                    </select>
+                                </label>
+                                <label>
+                                    Equipo
+                                    <select x-model="modalExportarReporte.secciones.tendencia.filtros.equipo" @change="onCambioEquipoExportacion('tendencia', 'reporte')">
+                                        <option value="">Todos</option>
+                                        <template x-for="equipo in (modalExportarReporte.opciones.tendencia.equipos || [])" :key="equipo">
+                                            <option :value="equipo" x-text="equipo"></option>
+                                        </template>
+                                    </select>
+                                </label>
+                                <label>
+                                    Programado
+                                    <select x-model="modalExportarReporte.secciones.tendencia.filtros.programado">
+                                        <?php echo obtenerOpcionesProgramado(); ?>
+                                    </select>
+                                </label>
+                                <label>
+                                    TM
+                                    <select x-model="modalExportarReporte.secciones.tendencia.filtros.codigo" @change="onCambioCodigoExportacion('tendencia', $event.target.value, 'reporte')">
+                                        <option value="">Selecciona un TM</option>
+                                        <template x-for="codigo in opcionesCodigosParaExportacionReporte('tendencia')" :key="String(codigo.Codigo)">
+                                            <option :value="codigo.Codigo" x-text="codigo.Descripcion ? `${codigo.Codigo} - ${codigo.Descripcion}` : codigo.Codigo"></option>
+                                        </template>
+                                    </select>
+                                </label>
+                            </div>
+                            <div class="modal-exportar__chips-panel">
+                                <div class="chips-codigos" x-show="modalExportarReporte.secciones.tendencia.filtros.codigos && modalExportarReporte.secciones.tendencia.filtros.codigos.length">
+                                    <template x-for="codigo in modalExportarReporte.secciones.tendencia.filtros.codigos" :key="codigo">
+                                        <span class="chip-codigo">
+                                            <span x-text="codigo"></span>
+                                            <button type="button" class="chip-codigo__quitar" @click.stop="quitarCodigoExportacion('tendencia', codigo, 'reporte')" aria-label="Quitar TM">×</button>
+                                        </span>
+                                    </template>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="modal-exportar__grupo modal-exportar__grupo--codigos">
                             <h4>Estadísticas</h4>
                             <div class="modal-exportar__grupo-filtros">
                                 <label>
                                     Planta
                                     <select x-model="modalExportarReporte.secciones.estadisticas.filtros.planta" @change="onCambioPlantaExportacion('estadisticas', 'reporte')">
-                                        <option value="">Todas</option>
                                         <?php echo obtenerOpcionesPlantas($pdo); ?>
                                     </select>
                                 </label>

@@ -10,23 +10,87 @@ La aplicación funciona como un panel de análisis con navegación progresiva: c
 
 1. **Ponderación de Equipos** (Paso 1)
    - Genera un ranking de los 20 equipos con mayor criticidad.
-   - El sistema combina matemáticamente la duración de las fallas (Horas) y la frecuencia (Eventos).
+   - El sistema combina la duración de las fallas (Horas) y la frecuencia (Eventos).
    - El usuario puede ajustar la relevancia de cada factor mediante un sistema de pesos decimales que siempre suman 1 (100%).
+  - Fórmula/Query: Ponderación = df["HorasNorm"] * pesoHoras + df["EventosNorm"] * pesoEventos
+Utiliza el siguiente query:
+SELECT Planta, Mini, Equipo,
+            SUM(Horas) AS TotalHoras,
+            COUNT(*) AS TotalEventos
+        FROM tm_uptime
+        WHERE Fecha BETWEEN '{initialDate}' AND '{finalDate}' AND Programado = 'No Programado'
+        GROUP BY Planta, Mini, Equipo;
+
 
 2. **Riesgo por Código de Falla** (Paso 2)
    - Muestra la dispersión de los tipos de falla (códigos TM) de un equipo.
    - Utiliza un plano cartesiano donde el eje horizontal es el tiempo perdido y el vertical es la cantidad de incidencias.
+  - Permite seleccionar un código desde la tabla índice o desde el punto de la gráfica para continuar el drill-down.
    - Los cuadrantes superiores derechos indican las fallas que requieren atención inmediata.
+  - Fórmula/Query: SELECT Codigo, Descripcion, SUM(Horas) AS TotalHoras, COUNT(*) AS TotalEventos
+        FROM tm_uptime
+        WHERE Fecha BETWEEN '{initialDate}' AND '{finalDate}'
+        AND Planta = '{planta}' AND Mini = '{mini}' AND Equipo = '{equipo}'
+        GROUP BY Codigo
+
 
 3. **Tendencia y Comparación** (Paso 3)
-   - Analiza la evolución temporal de un problema específico.
-   - Compara el tiempo operativo (Uptime) contra el tiempo de falla (Downtime) de forma apilada.
+  - Analiza la evolución temporal de un problema específico por **mes, semana o día**.
+  - Compara el tiempo operativo (Uptime) contra el tiempo de falla (Downtime) en periodos equivalentes.
    - Ayuda a identificar patrones estacionales o degradación de equipos.
+  - Fórmulas/Query: Query utilizado:
+SELECT
+            MONTH(Fecha) AS Mes,
+            DATE_FORMAT(Fecha, '%b') AS NombreMes,
+            SUM(Horas) AS TotalHoras
+        FROM tm_uptime
+        WHERE YEAR(Fecha) = YEAR(CURDATE())
+        AND Planta = '{planta}'
+        AND Mini = '{mini}'
+        AND Equipo = '{equipo}'
+        AND Codigo = '{codigo}'
+        AND Descripcion = '{descripcion}'
+        GROUP BY MONTH(Fecha), NombreMes
+        ORDER BY Mes;
+
+SELECT
+            MONTH(Fecha) AS Mes,
+            DATE_FORMAT(Fecha, '%b') AS NombreMes,
+            Codigo,
+            SUM(Horas) AS TotalHoras
+        FROM tm_uptime
+        WHERE YEAR(Fecha) = YEAR(CURDATE())
+        AND Planta = '{planta}'
+        AND Mini = '{mini}'
+        AND Equipo = '{equipo}'
+        GROUP BY Mes, NombreMes, Codigo
+        ORDER BY Mes;
+        
+
 
 4. **Estadísticas Detalladas** (Paso 4)
    - Descompone la duración de los eventos en rangos de frecuencia (Histogramas).
    - Calcula la probabilidad acumulada para entender el comportamiento típico de una falla.
    - Permite predecir la duración probable de un evento futuro basado en datos históricos.
+  - Fórmulas/Query:
+  Downtime:
+Query necesario:
+SELECT Horas AS Downtime
+        FROM tm_uptime
+        WHERE Fecha BETWEEN '{initialDate}' AND '{finalDate}'
+        AND Planta = '{planta}' AND Mini = '{mini}' AND Equipo = '{equipo}' AND
+        Codigo = '{codigo}' AND Descripcion = '{descripcion}'
+        ORDER BY ID;
+
+Uptime:
+Query necesario:
+SELECT Uptime
+        FROM tm_uptime
+        WHERE Fecha BETWEEN '{initialDate}' AND '{finalDate}'
+        AND Planta = '{planta}' AND Mini = '{mini}' AND Equipo = '{equipo}' AND
+        Codigo = '{codigo}' AND Descripcion = '{descripcion}'
+        ORDER BY ID;
+
 
 ### Arquitectura
 
@@ -47,42 +111,49 @@ El flujo de una petición sigue este camino:
 3. Se ejecuta una función `fetch()` hacia un endpoint de `/api`.
 4. El backend valida los permisos y parámetros mediante `helpers.php`, consulta la base de datos y procesa los resultados con `stats.php`.
 5. El servidor responde con un objeto JSON.
-6. `app.js` recibe el JSON, actualiza el estado interno y ordena a **Chart.js** redibujar los gráficos con la nueva información.
+6. `app.js` recibe el JSON, actualiza el estado interno y ordena a **amCharts 5** redibujar los gráficos con la nueva información.
 
-## Stack Técnico
+## Stack
 
 - **Lenguaje de Servidor:** PHP 8.x.
-- **Base de Datos:** MySQL / MariaDB.
-- **Reactividad:** Alpine.js (Framework ligero para manejo de estado).
-- **Visualización:** Chart.js (Motor de renderizado de gráficos en Canvas).
+- **Base de Datos:** MySQL .
+- **Reactividad:** Alpine.js (Framework para manejo de estado).
+- **Visualización:** amCharts 5 para todas las gráficas (ponderación, riesgo, tendencia, uptime vs downtime e histogramas estadísticos).
 - **Persistencia de Sesión:** `Alpine.$persist` guarda los filtros en el almacenamiento local del navegador (LocalStorage), permitiendo que el usuario retome su análisis tras cerrar la pestaña.
 
 ## Estructura del Proyecto
 
 ```
 tiempos_muertos/
-├── index.php               Página principal de la aplicación
-├── README.md              Documentación del proyecto
-├── QUICKSTART.md          Guía de inicio rápido
+├── index.php                   Página principal de la aplicación
+├── README.md                   Documentación del proyecto
+├── .env.example                Plantilla de variables de entorno
 ├── api/
-│   ├── ponderacion.php    Ranking de equipos por riesgo
-│   ├── riesgo.php         Códigos de falla por equipo
-│   ├── tendencia.php      Datos mensuales por código
-│   ├── uptime_vs_downtime.php  Comparación uptime vs downtime
+│   ├── ponderacion.php         Ranking de equipos por riesgo
+│   ├── riesgo.php              Códigos de falla por equipo
+│   ├── tendencia.php           Series temporales por código y período
+│   ├── uptime_vs_downtime.php  Comparación uptime vs downtime por mes
 │   ├── estadisticas_downtime.php  Histograma de downtime
-│   └── estadisticas_uptime.php    Histograma de uptime
+│   ├── estadisticas_uptime.php    Histograma de uptime
+│   ├── exportar_excel.php      Exportación CSV multi-sección
+│   ├── exportar_reporte.php    Generación de reporte PDF (TCPDF)
+│   ├── opciones_codigos.php    Catálogo de códigos TM para filtros
+│   ├── opciones_equipos.php    Catálogo de equipos para filtros
+│   ├── opciones_asignaciones.php Catálogo de asignaciones para filtros
+│   ├── opciones_minis.php      Catálogo de sub-plantas para filtros
+│   └── prueba_reporte.php      Endpoint de prueba PDF (solo desarrollo)
 ├── assets/
 │   ├── css/
-│   │   └── styles.css    Estilos del dashboard
+│   │   └── styles.css          Estilos del dashboard
 │   └── js/
-│       └── app.js        Estado y lógica de Alpine.js
+│       └── app.js              Estado y lógica de Alpine.js
 ├── includes/
-│   ├── config.php        Credenciales de BD 
-│   ├── config.example.php  Plantilla de configuración
-│   ├── db.php            Fábrica de conexión PDO
-│   ├── helpers.php       Validación y respuestas JSON
-│   └── stats.php         Cálculos estadísticos
-└── prompt.md             Contexto para Copilot
+│   ├── env.php                 Cargador de variables de entorno (.env)
+│   ├── configExample.php       Referencia legacy (deprecated)
+│   ├── db.php                  Fábrica de conexión PDO
+│   ├── helpers.php             Validación, filtros y respuestas JSON
+│   └── stats.php               Cálculos estadísticos
+└── assets/vendor/              Librerías JS locales (Alpine, amCharts)
 ```
 
 ## Endpoints API
@@ -133,27 +204,31 @@ Obtiene códigos de falla para un equipo específico.
 ```
 
 ### GET /api/tendencia.php
-Tendencia mensual de un código de falla específico.
+Series temporales de horas por código, agrupadas por día, semana o mes.
 
 **Parámetros:**
 - `planta`, `mini`, `equipo`: Ubicación del equipo
 - `codigo`: Código de falla
-- `descripcion`: Descripción de la falla
 - `fechaIni`, `fechaFin`: Rango de fechas
+- `periodo`: Granularidad de agrupación: `mes` (por defecto), `semana` o `dia`
 
 **Respuesta:**
 ```json
 [
   {
-    "Mes": 1,
-    "NombreMes": "Jan",
+    "ClavePeriodo": "2025-01",
+    "EtiquetaPeriodo": "2025-01",
+    "FechaInicio": "2025-01-01",
+    "FechaFin": "2025-01-31",
+    "Formato": "Tiempo muerto",
     "TotalHoras": 12.13
   }
 ]
 ```
 
 ### GET /api/uptime_vs_downtime.php
-Comparación de uptime vs downtime por mes.
+Serie base de horas por fecha y código para comparación uptime vs downtime.
+El frontend agrega esta serie por mes/semana/día según la vista activa.
 
 **Parámetros:**
 - `planta`, `mini`, `equipo`: Ubicación del equipo
@@ -163,8 +238,7 @@ Comparación de uptime vs downtime por mes.
 ```json
 [
   {
-    "Mes": 1,
-    "NombreMes": "Jan",
+    "Fecha": "2025-01-15",
     "Codigo": "D202",
     "TotalHoras": 12.13
   }
@@ -194,16 +268,56 @@ Histograma de distribución de downtime.
 ### GET /api/estadisticas_uptime.php
 Histograma de distribución de uptime. Misma estructura que estadisticas_downtime.php.
 
-### GET /api/exportar_excel.php
-Exporta a un archivo CSV compatible con Excel una de las vistas del dashboard.
+### POST /api/exportar_excel.php
+Exporta a un archivo CSV multi-sección compatible con Excel.
 
 **Parámetros:**
-- `vista`: `ponderacion`, `riesgo`, `tendencia`, `uptime_vs_downtime`, `estadisticas_downtime` o `estadisticas_uptime`
-- Los filtros son los mismos que usa el endpoint JSON correspondiente a esa vista
+- `csrf_token`: Token CSRF de sesión
+- `payload`: JSON del contrato unificado de exportación (secciones, filtros y orden)
 
 **Notas:**
-- El endpoint consulta MySQL directamente, sin datos mock.
-- El archivo se descarga como `.csv` con separador `;` para que Excel lo abra correctamente.
+- El archivo se descarga como `.csv` con separador `;` y BOM UTF-8 para que Excel lo abra correctamente.
+- Los números decimales se redondean para mantener consistencia tabular.
+- Genera una sección separada por cada código cuando se pasan múltiples valores.
+
+### POST /api/exportar_reporte.php
+Genera un reporte PDF usando TCPDF.
+
+**Parámetros:**
+- `csrf_token`: Token CSRF de sesión
+- `payload`: JSON con `seccionesPdf` (gráficas en base64 + tablas + metadatos de encabezado)
+
+**Notas:**
+- Requiere `assets/imagenes/logo_empresa.png` para el encabezado institucional.
+- El payload tiene límite de tamaño y validación de imágenes para proteger memoria del proceso.
+
+### GET /api/opciones_codigos.php
+Catálogo de códigos TM para poblar selects de filtro.
+
+**Parámetros opcionales:** `planta`, `mini`, `equipo`, `fechaIni`, `fechaFin`, `programado`, `q` (búsqueda por texto)
+
+**Respuesta:** `[{ "Codigo": "D202", "Descripcion": "Sensor desalineado" }]`
+
+### GET /api/opciones_equipos.php
+Catálogo de equipos para poblar selects dependientes.
+
+**Parámetros opcionales:** `planta`, `mini`, `fechaIni`, `fechaFin`, `programado`, `asignacion`
+
+**Respuesta:** `["Prensa/Linea 1", "Prensa/Linea 2"]`
+
+### GET /api/opciones_minis.php
+Catálogo de sub-plantas (minis) para poblar selects dependientes.
+
+**Parámetros opcionales:** `planta`, `fechaIni`, `fechaFin`, `programado`
+
+**Respuesta:** `["San Jose 1 Mini 1", "San Jose 1 Mini 2"]`
+
+### GET /api/opciones_asignaciones.php
+Catálogo de asignaciones para poblar el filtro opcional de asignación.
+
+**Parámetros opcionales:** `planta`, `equipo`, `fechaIni`, `fechaFin`, `programado`
+
+**Respuesta:** `["Turno A", "Turno B"]`
 
 ## Validación y Seguridad
 
@@ -211,45 +325,67 @@ Exporta a un archivo CSV compatible con Excel una de las vistas del dashboard.
 - Fechas se validan con formato YYYY-MM-DD
 - Consultas SQL usan prepared statements con PDO
 - Respuestas JSON se escapan correctamente
+- Endpoints de exportación usan validación CSRF en POST
 - Errores se reportan sin exponer detalles internos del servidor
-
-## Cambios Recientes
-
-### Fix: Tendencia y Uptime vs Downtime
-
-Los endpoints `tendencia.php` y `uptime_vs_downtime.php` estaban filtrando por año actual usando `YEAR(CURDATE())`, lo que causaba que no devolvieran datos cuando la base de datos contenía información de años anteriores.
-
-**Solución aplicada:**
-- Ambos endpoints ahora requieren parámetros `fechaIni` y `fechaFin`
-- Se usan en un filtro `BETWEEN` en lugar de comparar solo año
-- El frontend fue actualizado para pasar estos parámetros
-- Las gráficas ahora muestran datos correctamente
 
 ## Notas de Desarrollo
 
-- La aplicación corre sin necesidad de build step o compilación
-- Alpine.js y Chart.js se cargan desde CDN
-- Los archivos estáticos se sirven directamente
-- La base de datos debe estar configurada en `includes/config.php`
-- Todos los endpoints manejan errores y devuelven mensajes JSON consistentes
+- La aplicación corre sin necesidad de build step o compilación.
+- Alpine.js y amCharts 5 se sirven desde `assets/vendor/` (sin CDN externo).
+- La base de datos debe estar configurada en variables de entorno (`.env`) usando la plantilla `.env.example`.
+- Todos los endpoints validan parámetros y devuelven mensajes de error en JSON consistentes.
+- Los filtros de contexto (planta, mini, equipo, fechas, programado) se construyen de forma centralizada en `tmConstruirFiltrosTmDesdeRequest()` dentro de `helpers.php`.
 
-## Actualizaciones recientes 
+## Notas para Desarrolladores
 
-Se hicieron varias mejoras en la interfaz de exportación y en la generación de CSV para facilitar el análisis y la compatibilidad con Excel:
+- **Estado y limpieza:** al volver al menú principal se debe limpiar también el estado local del modal (`modalExportar.secciones.*`) para evitar que los chips de selección queden persistentes entre aperturas. Ver función `limpiarFiltros()` en [assets/js/app.js](assets/js/app.js).
+- **amCharts 5:** todas las visualizaciones usan amCharts. El ciclo de vida del root es crítico: nunca crear un nuevo root sobre el mismo nodo DOM sin haber dispuesto el anterior.
+- **Exportación Excel:** `api/exportar_excel.php` acepta los mismos filtros que los endpoints JSON. Para pasar varios códigos, usar cadena separada por comas (`codigo=D202,D203`). El decimal se formatea con coma para locales ES mediante `formatearDecimalCsv()` en [api/exportar_excel.php](api/exportar_excel.php).
+- **Exportación Excel/PDF:** ambos endpoints se consumen por `POST` con `payload` JSON y `csrf_token`.
+- **Exportación PDF:** `api/exportar_reporte.php` recibe imágenes en base64 desde el frontend y arma el PDF institucional con TCPDF.
+- **Requisitos:** PHP 8.x y MySQL con modo estricto (`only_full_group_by`) habilitado.
 
-- Exportación por secciones: la ventana de exportación ahora permite seleccionar múltiples códigos para las secciones de `estadisticas` y `riesgo`. El backend genera una sección separada en el CSV por cada código seleccionado.
-- UI de selección: los códigos seleccionados se muestran como "chips" en la columna derecha del modal de exportación para `riesgo` y `estadisticas`.
-- Pesos comunes: los controles de ponderación (`pesoHoras` / `pesoEventos`) se han movido a los filtros comunes del modal y se normalizan automáticamente para que sumen 1.
-- CSV compatible con Excel: los CSV se generan con separador `;` y se rellenan las filas para mantener una cantidad constante de columnas por sección (evita que Excel "corrija" columnas).
- - CSV compatible con Excel: los CSV se generan con separador `;` y se rellenan las filas para mantener una cantidad constante de columnas por sección (evita que Excel "corrija" columnas).
-   - Se escribe un BOM UTF-8 al inicio para mejorar la detección de caracteres (`fwrite($salida, "\xEF\xBB\xBF")`) en [api/exportar_excel.php](api/exportar_excel.php#L17).
-   - Los números decimales se formatean con coma decimal para que Excel en locales ES los interprete como números. La función encargada es `formatearDecimalCsv()` en [api/exportar_excel.php](api/exportar_excel.php#L103).
-   - Campos numéricos clave ya pasan por esta función en los mapeos de secciones: `Ponderacion` (filas formateadas en [api/exportar_excel.php](api/exportar_excel.php#L209-L216)) y `Riesgo` (filas formateadas en [api/exportar_excel.php](api/exportar_excel.php#L253-L260)).
-   - Si prefieres cambiar el comportamiento (usar punto decimal o exportar sin formateo), edita `formatearDecimalCsv()` en la línea indicada.
+## Integración con portal (API key)
 
-## Notas para desarrolladores
+- Header recomendado: X-API-Key
+- Alternativo: Authorization: Bearer <key>
+- La llave se valida en servidor (no frontend).
+- GET del dashboard local sigue permitido por mismo origen.
+- POST del dashboard local sigue validado con CSRF.
+- Respuesta 401: API key ausente o inválida.
 
-- Estado y limpieza: al volver al menú principal se debe limpiar también el estado local del modal (`modalExportar.secciones.*`) para evitar que las "chips" queden persistentes entre aperturas. Revisar la función `limpi arFiltros()` en `assets/js/app.js`.
-- Chart.js: los histogramas de uptime y downtime se guardan en `this.charts.histUt` y `this.charts.histDt` respectivamente; usar exactamente esos nombres cuando se invoque `toBase64Image()` (caps-sensitive).
-- Endpoint de exportación: `api/exportar_excel.php` acepta las mismas filtros que los endpoints JSON correspondientes. Cuando se pase una lista de códigos debe aceptarse como cadena separada por comas (por ejemplo `codigo=D202,D203`).
-- Requisitos: PHP 8.x es requerido para ejecutar correctamente los endpoints y la generación de CSV.
+### Generar API key
+
+1. Genera una llave segura de 32 bytes aleatorios en PowerShell:
+
+```powershell
+$bytes = New-Object byte[] 32
+[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+($bytes | ForEach-Object { $_.ToString('x2') }) -join ''
+```
+
+2. Copia el valor generado y configúralo en `.env`:
+
+```env
+TM_INTEGRATION_API_KEY=TU_KEY_GENERADA
+```
+
+3. Opcional (rotación sin downtime): define dos llaves activas temporalmente:
+
+```env
+TM_INTEGRATION_API_KEYS=KEY_NUEVA,KEY_ANTERIOR
+```
+
+4. Configura el portal principal para enviar la llave en cada request backend a backend:
+   - `X-API-Key: TU_KEY_GENERADA`
+   - o `Authorization: Bearer TU_KEY_GENERADA`
+
+5. Prueba la integración:
+
+```powershell
+Invoke-WebRequest `
+  -Uri "http://localhost/tiempos_muertos/api/opciones_equipos.php?fechaIni=2025-01-01&fechaFin=2025-01-31" `
+  -Headers @{ "X-API-Key" = "TU_KEY_GENERADA" }
+```
+
+Si la llave es válida, el endpoint responde `200` con JSON.
