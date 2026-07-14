@@ -494,6 +494,19 @@ body {
     font-size: 0.82rem;
 }
 
+.tabla-indice-riesgo__boton-todos {
+    min-height: 1.87rem;
+    height: 1.87rem;
+    min-width: auto;
+    padding: 0.38rem 0.68rem;
+    font-size: 0.82rem;
+    line-height: 1;
+    margin-top: 0;
+    background: #1b1b1b;
+    border-color: #1b1b1b;
+    white-space: nowrap;
+}
+
 .tabla-indice-riesgo__paginacion > span {
     min-height: 2.1rem;
     display: inline-flex;

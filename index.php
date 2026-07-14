@@ -211,13 +211,21 @@ $pdo = getDB();
                                 @input="onBuscarIndiceRiesgoVista()"
                                 placeholder="Buscar código TM"
                                 aria-label="Buscar código TM">
+                            <button
+                                type="button"
+                                class="boton-secundario tabla-indice-riesgo__boton-todos"
+                                @click="toggleMostrarTodosIndiceRiesgoVista()"
+                                x-text="riesgoTablaMostrarTodos ? 'Ver paginado' : 'Mostrar todos'"
+                                :aria-label="riesgoTablaMostrarTodos ? 'Ver paginado' : 'Mostrar todos los códigos TM'"
+                                :title="riesgoTablaMostrarTodos ? 'Ver paginado' : 'Mostrar todos los códigos TM'">
+                            </button>
                             <div class="tabla-indice-riesgo__paginacion">
-                                <span x-text="`Página ${riesgoTablaPaginaActual} de ${totalPaginasIndiceRiesgoVista()}`"></span>
+                                <span x-text="riesgoTablaMostrarTodos ? 'Mostrando todos los códigos TM' : `Página ${riesgoTablaPaginaActual} de ${totalPaginasIndiceRiesgoVista()}`"></span>
                                 <button
                                     type="button"
                                     class="boton-secundario tabla-indice-riesgo__boton-icono tabla-indice-riesgo__boton-icono--prev"
                                     @click="retrocederPaginaIndiceRiesgoVista()"
-                                    :disabled="riesgoTablaPaginaActual <= 1"
+                                    :disabled="riesgoTablaMostrarTodos || riesgoTablaPaginaActual <= 1"
                                     aria-label="Página anterior"
                                     title="Página anterior">
                                     <img src="assets/imagenes/next-svgrepo-com.svg" alt="" aria-hidden="true">
@@ -226,7 +234,7 @@ $pdo = getDB();
                                     type="button"
                                     class="boton-secundario tabla-indice-riesgo__boton-icono"
                                     @click="avanzarPaginaIndiceRiesgoVista()"
-                                    :disabled="riesgoTablaPaginaActual >= totalPaginasIndiceRiesgoVista()"
+                                    :disabled="riesgoTablaMostrarTodos || riesgoTablaPaginaActual >= totalPaginasIndiceRiesgoVista()"
                                     aria-label="Página siguiente"
                                     title="Página siguiente">
                                     <img src="assets/imagenes/next-svgrepo-com.svg" alt="" aria-hidden="true">
