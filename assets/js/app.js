@@ -20,6 +20,7 @@ function dashboard() {
               Guarda la vista activa y el paso que debe mostrarse. */
         paso: 0,
         vistaActiva: Alpine.$persist(null).as('tm_vistaActiva'),
+        vistaAnterior: null,
         mensajeVista: '',
         modalEstadisticas: {
             abierto: false,
@@ -162,6 +163,30 @@ function dashboard() {
                 paddingTop: 10,
             });
             axis.children.push(etiqueta);
+        },
+
+        agregarMarcadoresLineaSerie(root, serie, opciones = {}) {
+            if (!root || !serie || !serie.bullets || typeof serie.bullets.push !== 'function') return;
+
+            const radio = Math.max(2, Number(opciones?.radio || 4));
+            const grosorBorde = Math.max(0, Number(opciones?.grosorBorde || 1.5));
+            const colorBorde = opciones?.colorBorde || am5.color(0xffffff);
+            const colorFallback = opciones?.colorFallback || am5.color(0x0f766e);
+
+            serie.bullets.push((_root, linea) => {
+                const colorSerie = (linea && typeof linea.get === 'function')
+                    ? (linea.get('stroke') || linea.get('fill') || colorFallback)
+                    : colorFallback;
+
+                const marcador = am5.Circle.new(root, {
+                    radius: radio,
+                    fill: colorSerie,
+                    stroke: colorBorde,
+                    strokeWidth: grosorBorde,
+                });
+
+                return am5.Bullet.new(root, { sprite: marcador });
+            });
         },
 
         crearTooltipRiesgo(root, punto) {
@@ -456,6 +481,7 @@ function dashboard() {
         riesgoTablaBusqueda: '',
         riesgoTablaPaginaActual: 1,
         riesgoTablaTamPagina: 25,
+        riesgoTablaMostrarTodos: false,
         datosEstadisticas: {
             downtime: {bins: []},
             uptime: {bins: []},
@@ -1410,6 +1436,7 @@ function dashboard() {
         },
 
         totalPaginasIndiceRiesgoVista() {
+            if (this.riesgoTablaMostrarTodos) return 1;
             const totalFilas = this.construirFilasIndiceRiesgoVistaFiltradas().length;
             const tam = Math.max(1, Number(this.riesgoTablaTamPagina || 25));
             return Math.max(1, Math.ceil(totalFilas / tam));
@@ -1417,6 +1444,11 @@ function dashboard() {
 
         construirFilasIndiceRiesgoVistaPaginadas() {
             const filas = this.construirFilasIndiceRiesgoVistaFiltradas();
+            if (this.riesgoTablaMostrarTodos) {
+                this.riesgoTablaPaginaActual = 1;
+                return filas;
+            }
+
             const tam = Math.max(1, Number(this.riesgoTablaTamPagina || 25));
             const totalPaginas = Math.max(1, Math.ceil(filas.length / tam));
             const pagina = Math.min(Math.max(1, Number(this.riesgoTablaPaginaActual || 1)), totalPaginas);
@@ -1436,6 +1468,11 @@ function dashboard() {
         },
 
         onBuscarIndiceRiesgoVista() {
+            this.riesgoTablaPaginaActual = 1;
+        },
+
+        toggleMostrarTodosIndiceRiesgoVista() {
+            this.riesgoTablaMostrarTodos = !this.riesgoTablaMostrarTodos;
             this.riesgoTablaPaginaActual = 1;
         },
 
@@ -2386,6 +2423,10 @@ function dashboard() {
                 fillOpacity: 0.42,
                 fill: am5.color(0xffd60a),
             });
+            this.agregarMarcadoresLineaSerie(root, serieTotal, {
+                radio: Math.max(3, Math.round(4 * escalaTexto)),
+                colorFallback: am5.color(0xffd60a),
+            });
             serieTotal.data.setAll(tendencia.series);
             const maxSerieTotal = tendencia.series.reduce(
                 (maximo, fila) => Math.max(maximo, Number(fila?.totalCodigo || 0)),
@@ -3053,6 +3094,10 @@ function dashboard() {
                 serieTotal.setAll({
                     stroke: am5.color(0x0f766e),
                     fill: am5.color(0x0f766e),
+                });
+                this.agregarMarcadoresLineaSerie(root, serieTotal, {
+                    radio: 4,
+                    colorFallback: am5.color(0x0f766e),
                 });
 
                 serieTotal.data.setAll(tendenciaTotal.series);
@@ -4044,6 +4089,7 @@ function dashboard() {
                 /* == Navegación entre vistas ==
                      Cambia la pantalla y dispara la consulta que corresponde a cada paso. */
         async seleccionarVista(vista) {
+            this.vistaAnterior = this.vistaActiva;
             this.vistaActiva = vista;
             this.paso = this.pasoDesdeVista(vista);
             this.mensajeVista = '';
@@ -4081,7 +4127,16 @@ function dashboard() {
                 if (vistaObjetivo === 'ponderacion') {
                     await this.cargarPonderacion();
                 } else if (vistaObjetivo === 'riesgo') {
-                    await this.cargarRiesgo();
+                    const regresoDesdeAnalisis = this.vistaAnterior === 'tendencia' || this.vistaAnterior === 'estadisticas';
+
+                    if (regresoDesdeAnalisis) {
+                        const codigoSeleccionado = this.normalizarCodigoRiesgo(this.obtenerCodigoSeleccionado().codigo || '');
+                        this.riesgoCodigoResaltado = codigoSeleccionado;
+                        // Al volver de Tendencia/Estadisticas, mostrar universo completo y solo resaltar el codigo elegido.
+                        await this.cargarRiesgo(false, true);
+                    } else {
+                        await this.cargarRiesgo();
+                    }
                 } else if (vistaObjetivo === 'tendencia') {
                     if (!this.modalTendencia?.abierto) return;
 
@@ -5921,6 +5976,7 @@ function dashboard() {
         },
 
         async irPaso(nuevoPaso) {
+            this.vistaAnterior = this.vistaActiva;
             this.paso = nuevoPaso;
             this.vistaActiva = this.vistaDesdePaso(nuevoPaso);
             this.mensajeVista = '';
@@ -6360,6 +6416,10 @@ function dashboard() {
             serieTotal.setAll({
                 stroke: am5.color(0x0f766e),
                 fill: am5.color(0x0f766e),
+            });
+            this.agregarMarcadoresLineaSerie(root, serieTotal, {
+                radio: 4,
+                colorFallback: am5.color(0x0f766e),
             });
 
             serieTotal.data.setAll(tendenciaTotal.series);
